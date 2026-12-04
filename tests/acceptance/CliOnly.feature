@@ -82,6 +82,29 @@ Feature: CliOnly
     When I run Psalm
     Then I see no errors
 
+  Scenario: A test case overrides the hooks of TestCase
+    Given I have the following code
+      """
+      final class ImportCommandTest extends TestCase
+      {
+          #[\Override]
+          public static function setUpBeforeClass(): void {}
+
+          #[\Override]
+          protected function setUp(): void {}
+
+          #[\Override]
+          protected function tearDown(): void {}
+
+          public function testItImports(): void
+          {
+              $this->assertTrue(true);
+          }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
   Scenario: A test suite file calls a test case at top level and in a closure
     Given I have the following code in "phpunit.xml"
       """
