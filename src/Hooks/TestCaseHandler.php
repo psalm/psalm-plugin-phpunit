@@ -159,6 +159,12 @@ final class TestCaseHandler implements
         }
 
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
+            if ($name === 'phpunit\framework\testcase') {
+                // The hooks test cases override (setUp(), tearDown()...) only run from the command line too
+                $storage->cli_only = true;
+                continue;
+            }
+
             if (!$codebase->classExtends($name, 'PHPUnit\Framework\TestCase')) {
                 continue;
             }
