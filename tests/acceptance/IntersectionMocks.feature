@@ -183,6 +183,10 @@ Feature: Intersection mocks and stubs
           $factory = $this->createMockForIntersectionOfInterfaces(...);
           $factory([Clock::class, Logger::class])->now();
         }
+
+        public function testEitherInterface(bool $clock): void {
+          $this->createMockForIntersectionOfInterfaces([$clock ? Clock::class : Logger::class, Logger::class])->now();
+        }
       }
       """
     When I run Psalm
@@ -193,6 +197,7 @@ Feature: Intersection mocks and stubs
       | UndefinedInterfaceMethod | Method PHPUnit\Framework\MockObject\MockObject::now does not exist | 28   |
       | UndefinedInterfaceMethod | Method PHPUnit\Framework\MockObject\Stub::now does not exist       | 32   |
       | UndefinedInterfaceMethod | Method PHPUnit\Framework\MockObject\MockObject::now does not exist | 37   |
+      | UndefinedInterfaceMethod | Method PHPUnit\Framework\MockObject\MockObject::now does not exist | 41   |
     And I see no other errors
 
   Scenario: Intersection mocks work in traits and abstract test cases
