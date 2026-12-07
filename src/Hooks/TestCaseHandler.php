@@ -158,10 +158,24 @@ final class TestCaseHandler implements
             $codebase->config->ignored_exceptions_and_descendants_in_global_scope[$exception] = true;
         }
 
+        $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
             if ($name === 'phpunit\framework\testcase') {
                 // The hooks test cases override (setUp(), tearDown()...) only run from the command line too
                 $storage->cli_only = true;
+                continue;
+            }
+
+            // The test cases implementing an interface of the test suites only run from the command line, so its
+            // methods do too. Its other implementers aren't affected, and @api code is meant for the users.
+            if ($storage->is_interface) {
+                if (!$storage->public_api
+                    && $storage->location !== null
+                    && self::isInPaths($storage->location->file_path, $test_paths)
+                ) {
+                    $storage->cli_only = true;
+                }
+
                 continue;
             }
 

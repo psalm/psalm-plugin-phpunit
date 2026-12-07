@@ -321,3 +321,149 @@ Feature: CliOnly
       | Type        | Message | Line |
       | CliOnlyCall | The method NS\\ExampleTest::applicationBasePath() only runs from the command line (@psalm-cli-only), but this code may run outside of it: mark it @psalm-cli-only too, or check that PHP_SAPI === 'cli' first | 4 |
     And I see no other errors
+
+  Scenario: A test case implements an interface of the test suites
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory>tests</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "tests/AwardTestContract.php"
+      """
+      <?php
+      namespace NS;
+
+      interface AwardTestContract
+      {
+          public function testCanceledMemberKeepsAward(): void;
+      }
+      """
+    And I have the following code
+      """
+      final class AwardTest extends TestCase implements AwardTestContract
+      {
+          #[\Override]
+          public function testCanceledMemberKeepsAward(): void
+          {
+              $this->assertTrue(true);
+          }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Code outside the test suites calling an interface of the test suites is reported
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory>tests</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "tests/AwardTestContract.php"
+      """
+      <?php
+      namespace NS;
+
+      interface AwardTestContract
+      {
+          public function testCanceledMemberKeepsAward(): void;
+      }
+      """
+    And I have the following code
+      """
+      function runAwardTest(AwardTestContract $test): void
+      {
+          $test->testCanceledMemberKeepsAward();
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type        | Message | Line |
+      | CliOnlyCall | The method NS\\AwardTestContract::testCanceledMemberKeepsAward() only runs from the command line (@psalm-cli-only), but this code may run outside of it: mark it @psalm-cli-only too, or check that PHP_SAPI === 'cli' first | 7 |
+    And I see no other errors
+
+  Scenario: A test case implements an @api interface of the test suites
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory>tests</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "tests/AwardTestContract.php"
+      """
+      <?php
+      namespace NS;
+
+      /** @api */
+      interface AwardTestContract
+      {
+          public function testCanceledMemberKeepsAward(): void;
+      }
+      """
+    And I have the following code
+      """
+      final class AwardTest extends TestCase implements AwardTestContract
+      {
+          #[\Override]
+          public function testCanceledMemberKeepsAward(): void
+          {
+              $this->assertTrue(true);
+          }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type        | Message | Line |
+      | CliOnlyCall | The method NS\\AwardTest::testCanceledMemberKeepsAward() only runs from the command line (@psalm-cli-only), but overrides NS\\AwardTestContract::testCanceledMemberKeepsAward(), whose calls may run it outside of it: mark that one @psalm-cli-only too, or start this one with a check that it runs from the command line, like if (PHP_SAPI !== 'cli') { throw ...; } | 8 |
+    And I see no other errors
+
+  Scenario: A test case implements an interface outside the test suites
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory>tests</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "src/AwardTestContract.php"
+      """
+      <?php
+      namespace NS;
+
+      interface AwardTestContract
+      {
+          public function testCanceledMemberKeepsAward(): void;
+      }
+      """
+    And I have the following code
+      """
+      final class AwardTest extends TestCase implements AwardTestContract
+      {
+          #[\Override]
+          public function testCanceledMemberKeepsAward(): void
+          {
+              $this->assertTrue(true);
+          }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type        | Message | Line |
+      | CliOnlyCall | The method NS\\AwardTest::testCanceledMemberKeepsAward() only runs from the command line (@psalm-cli-only), but overrides NS\\AwardTestContract::testCanceledMemberKeepsAward(), whose calls may run it outside of it: mark that one @psalm-cli-only too, or start this one with a check that it runs from the command line, like if (PHP_SAPI !== 'cli') { throw ...; } | 8 |
+    And I see no other errors
