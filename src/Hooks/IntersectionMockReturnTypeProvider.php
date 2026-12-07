@@ -50,7 +50,7 @@ final class IntersectionMockReturnTypeProvider implements MethodReturnTypeProvid
         }
 
         $argType = $event->getSource()->getNodeTypeProvider()->getType($arg->value);
-        if ($argType === null || !$argType->isSingle()) {
+        if ($argType === null || \count($argType->getAtomicTypes()) !== 1) {
             return null;
         }
 
@@ -61,7 +61,9 @@ final class IntersectionMockReturnTypeProvider implements MethodReturnTypeProvid
 
         $names = [];
         foreach ($list->properties as $property) {
-            $element = $property->possibly_undefined || !$property->isSingle() ? null : $property->getSingleAtomic();
+            $element = $property->possibly_undefined || \count($property->getAtomicTypes()) !== 1
+                ? null
+                : $property->getSingleAtomic();
             if (!$element instanceof TLiteralClassString || isset($names[$element->value])) {
                 return null;
             }

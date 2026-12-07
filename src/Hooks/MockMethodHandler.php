@@ -183,7 +183,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface
      */
     private static function isExpectationBuilder(?Union $type): bool
     {
-        if ($type === null || !$type->isSingle()) {
+        if ($type === null || \count($type->getAtomicTypes()) !== 1) {
             return false;
         }
 
