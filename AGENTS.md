@@ -14,7 +14,8 @@ Layout:
 - `src/Hooks/TestSuiteFileHandler.php`: the `BeforeFileAnalysis` hook that marks the files of the `phpunit.xml`
   test suites CLI-only (their top-level code and closures, such as Pest tests bound to a `TestCase`), the
   files `TestCaseHandler::getTestSuitePaths()` returns. The classes and functions they declare are not marked:
-  library code may use `@api` test helpers.
+  library code may use `@api` test helpers. `TestCaseHandler` marks their interfaces that aren't `@api`, as the
+  test cases implementing them only run from the command line.
 - `src/Hooks/AssertSameSuggestionHandler.php` and `src/Issue/Unspecific*Assertion.php`: the
   `AfterMethodCallAnalysis` hook and plugin issues that suggest `assertNull()`, `assertTrue()` /
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
