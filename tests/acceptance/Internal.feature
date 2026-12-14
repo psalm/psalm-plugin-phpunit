@@ -72,6 +72,37 @@ Feature: Internal test code
       | InternalClass | Tests\Helper is internal to Tests but called from NS\Client::send |
     And I see no other errors
 
+  Scenario: Library code using a class of a test suite directory not named with its suffix is not reported
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory suffix="Test.php">src</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "src/Greeter.php"
+      """
+      <?php
+      namespace App;
+
+      final class Greeter {}
+      """
+    And I have the following code
+      """
+      final class Client
+      {
+        public function send(): void
+        {
+          new \App\Greeter();
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
   Scenario: Library code using a test case is reported
     Given I have the following code in "tests/MyTestCase.php"
       """

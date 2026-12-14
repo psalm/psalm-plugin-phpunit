@@ -59,6 +59,7 @@ use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\Issue\InvalidPhpUnitAnnotation;
 use Psalm\PhpUnitPlugin\PhpUnitVersion;
 use Psalm\PhpUnitPlugin\Suppressions;
+use Psalm\PhpUnitPlugin\TestSuitePath;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\AfterClassLikeVisitInterface;
 use Psalm\Plugin\EventHandler\AfterCodebasePopulatedInterface;
@@ -90,8 +91,10 @@ final class TestCaseHandler implements
         DependsExternalUsingShallowClone::class => true,
     ];
 
-    /** @var array<string, list<string>> test suite paths by base directory */
+    /** @var array<string, list<TestSuitePath>> test suite paths by base directory */
     private static array $test_suite_paths = [];
+
+    private const PHPUNIT_DEFAULT_TEST_FILE_SUFFIX = 'Test.php';
 
     private const DATA_PROVIDER_CLOSURE = 'PHPUnit\\Framework\\Attributes\\DataProviderClosure';
 
@@ -242,7 +245,7 @@ final class TestCaseHandler implements
     /**
      * The directories and files of the test suites in the PHPUnit configuration PHPUnit would use.
      *
-     * @return list<string>
+     * @return list<TestSuitePath>
      *
      * @internal
      */
@@ -251,7 +254,7 @@ final class TestCaseHandler implements
         return self::$test_suite_paths[$base_dir] ??= self::readTestSuitePaths($base_dir);
     }
 
-    /** @return list<string> */
+    /** @return list<TestSuitePath> */
     private static function readTestSuitePaths(string $base_dir): array
     {
         $config = false;
@@ -273,8 +276,8 @@ final class TestCaseHandler implements
         }
 
         $paths = [];
-        foreach ($nodes as $path) {
-            $path = \trim((string) $path);
+        foreach ($nodes as $node) {
+            $path = \trim((string) $node);
             if ($path === '') {
                 continue;
             }
@@ -292,7 +295,9 @@ final class TestCaseHandler implements
             foreach ($matches as $match) {
                 $real_path = \realpath($match);
                 if ($real_path !== false) {
-                    $paths[] = $real_path;
+                    $paths[] = $node->getName() === 'directory'
+                        ? self::testSuiteDirectory($real_path, $node)
+                        : TestSuitePath::file($real_path);
                 }
             }
         }
@@ -301,7 +306,26 @@ final class TestCaseHandler implements
     }
 
     /**
-     * @param list<string> $paths
+     * A directory naming no prefix or suffix counts whole, as kept for the test suites with their fixtures and helpers,
+     * though PHPUnit only runs its files ending in Test.php.
+     */
+    private static function testSuiteDirectory(string $path, \SimpleXMLElement $directory): TestSuitePath
+    {
+        $prefix = (string) $directory['prefix'];
+        $suffix = (string) $directory['suffix'];
+        if ($prefix === '' && $suffix === '') {
+            return TestSuitePath::wholeDirectory($path);
+        }
+
+        return TestSuitePath::directoryOfFilesNamed(
+            $path,
+            $prefix,
+            $suffix === '' ? self::PHPUNIT_DEFAULT_TEST_FILE_SUFFIX : $suffix,
+        );
+    }
+
+    /**
+     * @param list<TestSuitePath> $paths
      *
      * @internal
      */
@@ -316,7 +340,7 @@ final class TestCaseHandler implements
             $file_path = $real_path;
         }
         foreach ($paths as $path) {
-            if ($file_path === $path || \str_starts_with($file_path, $path . \DIRECTORY_SEPARATOR)) {
+            if ($path->contains($file_path)) {
                 return true;
             }
         }
