@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<phpunit
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+    bootstrap="vendor/autoload.php"
+    cacheDirectory=".phpunit.cache"
+    failOnRisky="true"
+    failOnWarning="true"
+>
+    <testsuites>
+        <testsuite name="tests">
+            <file>tests/FixtureTest.php</file>
+            <file>tests/PhptTest.php</file>
+            <file>tests/PsalterTest.php</file>
+        </testsuite>
+    </testsuites>
+</phpunit>

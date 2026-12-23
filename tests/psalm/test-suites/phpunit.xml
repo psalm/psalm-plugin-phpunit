@@ -1,0 +1,16 @@
+<phpunit>
+    <testsuites>
+        <testsuite name="unit">
+            <directory>fixtures/CliOnly/TestSuiteFileCallsTestCaseTopLevelClosure/tests</directory>
+            <directory>fixtures/CliOnly/ClosureTestSuiteFileBoundTestCaseCallsMethods/tests</directory>
+            <directory>fixtures/CliOnly/FileOutsideTestSuitesCallingTestCaseReported/tests</directory>
+            <file>fixtures/CliOnly/TestSuiteListingFilesMarksOnlyThoseFiles/tests/listed.php</file>
+            <directory>fixtures/CliOnly/TestSuiteDirectoryWildcardMarksFilesMatchingDirectories/tests/*/Feature</directory>
+            <directory>fixtures/CliOnly/TestCaseImplementsInterfaceTestSuites/tests</directory>
+            <directory>fixtures/CliOnly/CodeOutsideTestSuitesCallingInterfaceTestSuitesReported/tests</directory>
+            <directory>fixtures/CliOnly/CodeOutsideTestSuitesCallingApiInterfaceTestSuites/tests</directory>
+            <directory>fixtures/CliOnly/CodeCallingInterfaceOutsideTestSuitesNotReported/tests</directory>
+            <directory>fixtures/Internal/TestCodeMayUseTestCodeAnotherNamespace/tests</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>
