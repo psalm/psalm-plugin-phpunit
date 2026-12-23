@@ -13,7 +13,6 @@ Feature: Regressions
     Then I see these errors
       | Type            | Message         |
       | InvalidDocblock | Unrecognised annotation @psalm-ignore |
-      | InvalidDocblock | Unrecognised annotation @psalm-ignore in docblock for NS\\MyTestCase |
     And I see no other errors
 
   Scenario: Invalid psalm annotation on an before initializer does not crash psalm

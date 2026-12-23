@@ -45,6 +45,7 @@ Feature: Assertions
     Given I have the following code
       """
       final class MyTestCase extends TestCase {
+        /** @param \ArrayObject<int, string> $items */
         public function testCountable(\Countable $countable, \ArrayObject $items): void {
           $this->assertNotEmpty($countable);
           self::assertNotEmpty($items);
