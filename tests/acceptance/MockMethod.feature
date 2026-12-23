@@ -292,7 +292,7 @@ Feature: Mocked method names
           $expectation = $mailer->expects($this->once());
           $expectation->method('typo')->willReturn(true);
 
-          /** @psalm-suppress UndefinedClass, MixedMethodCall */
+          /** @psalm-suppress UndefinedClass */
           $this->createStub(MissingClass::class)->method('typo')->willReturn(true);
 
           $this->createStub(Configurable::class)->method('typo');

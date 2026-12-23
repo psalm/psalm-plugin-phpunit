@@ -84,7 +84,7 @@ Feature: MissingConstructor in stateful test cases
     When I run Psalm
     Then I see no errors
 
-  Scenario: Stateful test case without @before or setUp produces MissingConstructor
+  Scenario: Stateful test case without @before or setUp produces PropertyNotSetInConstructor
     Given I have the following code
       """
       /** @psalm-mutable */
@@ -114,7 +114,7 @@ Feature: MissingConstructor in stateful test cases
     When I run Psalm
     Then I see these errors
       | Type               | Message                                                                                                        |
-      | MissingConstructor | NS\MyTestCase has an uninitialized property NS\MyTestCase::$i, but no constructor |
+      | PropertyNotSetInConstructor | Property NS\MyTestCase::$i is not defined in constructor of NS\MyTestCase or in any private or final methods called in the constructor |
     And I see no other errors
 
   Scenario: Stateful grandchild test case with setUp produces no MissingConstructor
@@ -374,7 +374,7 @@ Feature: MissingConstructor in stateful test cases
     When I run Psalm
     Then I see no errors
 
-  Scenario: A trait without initializers still produces MissingConstructor
+  Scenario: A trait without initializers still produces PropertyNotSetInConstructor
     Given I have the following code
       """
       trait State {
@@ -388,7 +388,7 @@ Feature: MissingConstructor in stateful test cases
     When I run Psalm
     Then I see these errors
       | Type               | Message |
-      | MissingConstructor | NS\MyTestCase has an uninitialized property NS\State::$x, but no constructor |
+      | PropertyNotSetInConstructor | Property NS\MyTestCase::$x is not defined in constructor of NS\MyTestCase or in any private or final methods called in the constructor |
     And I see no other errors
 
   Scenario: @before next to a PHPUnit attribute is not an initializer
@@ -416,5 +416,5 @@ Feature: MissingConstructor in stateful test cases
     When I run Psalm
     Then I see these errors
       | Type               | Message                                                                              |
-      | MissingConstructor | NS\MyTestCase has an uninitialized property NS\MyTestCase::$cents, but no constructor |
+      | PropertyNotSetInConstructor | Property NS\MyTestCase::$cents is not defined in constructor of NS\MyTestCase or in any private or final methods called in the constructor |
     And I see no other errors

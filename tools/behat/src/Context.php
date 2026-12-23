@@ -12,18 +12,8 @@ use Behat\Hook\BeforeScenario;
 use Behat\Step\Given;
 use Behat\Step\Then;
 use Behat\Step\When;
-use Psl\File;
-use Psl\Filesystem;
-
-use function Psl\invariant;
-
-use Psl\Json;
-use Psl\SecureRandom;
-use Psl\Shell;
-use Psl\Shell\ErrorOutputBehavior;
-use Psl\Shell\Exception\FailedExecutionException;
-use Psl\Str;
-use Psl\Type;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
 
 /** @psalm-suppress UnusedClass psalm does not understand Behat context marker interfaces (yet) */
 final class Context implements BehatContext
@@ -48,19 +38,24 @@ final class Context implements BehatContext
     private bool $marksAllNonInternalCodeAsApi = false;
     private string $codePreamble = self::DEFAULT_PREAMBLE;
     private ?string $processOutput = null;
-    /** @var int<0, 255> */
     private int $exitCode = 0;
     private bool $processFailed = false;
-    /** @var list<array{type: non-empty-string, message: non-empty-string, line: int|null}> */
+    /** @var list<array{type: string, message: string, line: int|null}> */
     private array $errors = [];
+
+    private readonly Filesystem $filesystem;
+
+    public function __construct()
+    {
+        $this->filesystem = new Filesystem();
+    }
 
     #[BeforeScenario]
     public function makeScenarioDirectory(): void
     {
-        $name = __DIR__ . '/../run/' . SecureRandom\string(10, Str\ALPHABET);
+        $name = __DIR__ . '/../run/' . \bin2hex(\random_bytes(5));
 
-        // @TODO really want azjezz/psl to avoid dealing with this stuff.
-        Filesystem\create_directory($name);
+        $this->filesystem->mkdir($name);
 
         $this->scenarioDirectory = $name;
     }
@@ -68,12 +63,21 @@ final class Context implements BehatContext
     #[AfterScenario]
     public function cleanUpScenario(): void
     {
-        Filesystem\delete_directory($this->scenarioDirectory(), true);
+        $this->filesystem->remove([$this->scenarioDirectory(), $this->versionShimFile()]);
+    }
 
-        $shim = $this->versionShimFile();
-        if (Filesystem\is_file($shim)) {
-            Filesystem\delete_file($shim);
+    /** @psalm-assert true $condition */
+    private static function invariant(bool $condition, string $message, string|int ...$args): void
+    {
+        if (!$condition) {
+            throw new \RuntimeException(\sprintf($message, ...$args));
         }
+    }
+
+    /** @param list<array{type: string, message: string, line: int|null}> $errors */
+    private static function json(array $errors): string
+    {
+        return \json_encode($errors, \JSON_PRETTY_PRINT | \JSON_THROW_ON_ERROR);
     }
 
     /** @return non-empty-string */
@@ -81,7 +85,7 @@ final class Context implements BehatContext
     {
         $directory = $this->scenarioDirectory;
 
-        invariant($directory !== null, "Scenario directory missing");
+        self::invariant($directory !== null, "Scenario directory missing");
 
         return $directory;
     }
@@ -90,62 +94,52 @@ final class Context implements BehatContext
     {
         $output = $this->processOutput;
 
-        invariant($output !== null, "No process output produced: did Psalm run?");
+        self::invariant($output !== null, "No process output produced: did Psalm run?");
 
         return $output;
     }
 
     private function writeFile(string $file, string $contents): void
     {
-        $path = $this->scenarioDirectory() . '/' . $file;
-        Filesystem\create_directory(\dirname($path));
-        File\write($path, $contents);
+        $this->filesystem->dumpFile($this->scenarioDirectory() . '/' . $file, $contents);
     }
 
-    /** @param list<non-empty-string> $additionalFlags */
+    /** @param list<string> $arguments */
+    private function process(string $binary, array $arguments): Process
+    {
+        return new Process(
+            [__DIR__ . '/../../../vendor/bin/' . $binary, '--no-progress', '--no-cache', ...$arguments],
+            $this->scenarioDirectory(),
+            timeout: null,
+        );
+    }
+
+    /** @param list<string> $additionalFlags */
     private function runPsalm(array $additionalFlags): void
     {
         $this->writeConfig();
 
-        try {
-            $this->processOutput = Shell\execute(
-                __DIR__ . '/../../../vendor/bin/psalm',
-                \array_merge(
-                    [
-                        '--no-progress',
-                        '--no-cache',
-                        '--output-format=json',
-                    ],
-                    $additionalFlags,
-                ),
-                $this->scenarioDirectory(),
-                error_output_behavior: ErrorOutputBehavior::Discard,
-            );
-        } catch (FailedExecutionException $failed) {
-            $output = $failed->getOutput();
-            $this->processOutput = $output;
-            $this->processFailed = true;
-            $this->exitCode = Type\u8()->coerce($failed->getCode());
-            $this->errors = \array_map(
-                // Psalm >= 7.0.1 reports "seems to have no effect, its result is not used"
-                // for unused pure calls: older versions say "is not used". The suite runs on both.
-                static fn(array $error): array => [
-                    'type' => $error['type'],
-                    'message' => Type\non_empty_string()->coerce(
-                        \str_replace(' seems to have no effect, its result is not used', ' is not used', $error['message']),
-                    ),
-                    'line' => $error['line_from'],
-                ],
-                Json\typed(
-                    $output,
-                    Type\vec(Type\shape([
-                        'type' => Type\non_empty_string(),
-                        'message' => Type\non_empty_string(),
-                        'line_from' => Type\int(),
-                    ])),
-                ),
-            );
+        $process = $this->process('psalm', ['--output-format=json', ...$additionalFlags]);
+        $this->exitCode = $process->run();
+        $this->processOutput = $process->getOutput();
+
+        if ($this->exitCode === 0) {
+            return;
         }
+
+        $this->processFailed = true;
+        /** @var list<array{type: string, message: string, line_from: int}> $errors */
+        $errors = \json_decode($this->processOutput, true, flags: \JSON_THROW_ON_ERROR);
+        $this->errors = \array_map(
+            // Psalm >= 7.0.1 reports "seems to have no effect, its result is not used"
+            // for unused pure calls: older versions say "is not used". The suite runs on both.
+            static fn(array $error): array => [
+                'type' => $error['type'],
+                'message' => \str_replace(' seems to have no effect, its result is not used', ' is not used', $error['message']),
+                'line' => $error['line_from'],
+            ],
+            $errors,
+        );
     }
 
     #[Given('the error level is :level')]
@@ -303,7 +297,7 @@ final class Context implements BehatContext
     {
         $own = $this->autoloader;
         $shim = $this->versionShimFile();
-        File\write($shim, \sprintf(
+        $this->filesystem->dumpFile($shim, \sprintf(
             "<?php\nnamespace PHPUnit\\Runner {\n    final class Version\n    {\n"
             . "        public static function id(): string\n        {\n            return %s;\n        }\n\n"
             . "        public static function majorVersionNumber(): int\n        {\n            return %d;\n        }\n    }\n}\n"
@@ -345,7 +339,7 @@ final class Context implements BehatContext
     #[Then('I see no errors')]
     public function iSeeNoErrors(): void
     {
-        invariant(
+        self::invariant(
             !$this->processFailed,
             "Psalm failures encountered: %s",
             $this->processOutput(),
@@ -355,29 +349,21 @@ final class Context implements BehatContext
     #[Then('I see these errors')]
     public function iSeeTheseErrors(TableNode $table): void
     {
-        // Just some fancy translation: wanted to avoid doing it the procedural way.
         // The Line column is optional: a missing line matches any line.
-        $expectedErrors = Type\vec(Type\converted(
-            Type\shape([
-                'Type' => Type\non_empty_string(),
-                'Message' => Type\non_empty_string(),
-                'Line' => Type\optional(Type\int()),
-            ]),
-            Type\shape([
-                'type' => Type\non_empty_string(),
-                'message' => Type\non_empty_string(),
-                'line' => Type\nullable(Type\int()),
-            ]),
-            static fn(array $coerced) => [
-                'type' => $coerced['Type'],
-                'message' => $coerced['Message'],
-                'line' => $coerced['Line'] ?? null,
+        /** @var list<array{Type: string, Message: string, Line?: string}> $rows */
+        $rows = $table->getColumnsHash();
+        $expectedErrors = \array_map(
+            static fn(array $row): array => [
+                'type' => $row['Type'],
+                'message' => $row['Message'],
+                'line' => isset($row['Line']) ? (int) $row['Line'] : null,
             ],
-        ))->coerce($table->getColumnsHash());
+            $rows,
+        );
 
         /**
-         * @param array{type: non-empty-string, message: non-empty-string, line: int|null} $expected
-         * @param array{type: non-empty-string, message: non-empty-string, line: int|null} $actual
+         * @param array{type: string, message: string, line: int|null} $expected
+         * @param array{type: string, message: string, line: int|null} $actual
          */
         $matches = static fn(array $expected, array $actual): bool => $expected['type'] === $actual['type']
             && $expected['message'] === $actual['message']
@@ -392,11 +378,11 @@ final class Context implements BehatContext
             ),
         );
 
-        invariant(
+        self::invariant(
             [] === $unmatchedExpected,
             "Some errors didn't match expected ones.\nExpected:\n%s\n\nActual:\n\n%s",
-            Json\encode($expectedErrors, true),
-            Json\encode($this->errors, true),
+            self::json($expectedErrors),
+            self::json($this->errors),
         );
 
         $this->errors = array_values(array_filter(
@@ -411,10 +397,10 @@ final class Context implements BehatContext
     #[Then('I see no other errors')]
     public function iSeeNoOtherErrors(): void
     {
-        invariant(
+        self::invariant(
             $this->errors === [],
             "No further errors expected, found: %s",
-            Json\encode($this->errors, true),
+            self::json($this->errors),
         );
     }
 
@@ -427,7 +413,7 @@ final class Context implements BehatContext
     #[Then('I see exit code :exitCode')]
     public function iSeeExitCode(int $exitCode): void
     {
-        invariant(
+        self::invariant(
             $exitCode === $this->exitCode,
             "Exit code for psalm expected to be %d, found %d",
             $exitCode,
@@ -444,15 +430,12 @@ final class Context implements BehatContext
     #[When('I run Psalm on :file')]
     public function iRunPsalmOn(string $file): void
     {
-        $this->runPsalm([
-            Type\non_empty_string()
-                ->coerce($file),
-        ]);
+        $this->runPsalm([$file]);
     }
 
     /**
      * Applies the fixes of the given comma separated issues (or "all") to the scenario's files.
-     * A non-zero exit (a rejected "--issues", a crash) lets Psl's FailedExecutionException fail the step:
+     * A non-zero exit (a rejected "--issues", a crash) lets the ProcessFailedException fail the step:
      * its message carries the exit code, STDOUT and STDERR.
      */
     #[When('I run Psalter with the issues :issues')]
@@ -460,24 +443,16 @@ final class Context implements BehatContext
     {
         $this->writeConfig();
 
-        $this->processOutput = Shell\execute(
-            __DIR__ . '/../../../vendor/bin/psalter',
-            [
-                '--no-progress',
-                '--no-cache',
-                '--issues=' . $issues,
-            ],
-            $this->scenarioDirectory(),
-            error_output_behavior: ErrorOutputBehavior::Append,
-        );
+        $process = $this->process('psalter', ['--issues=' . $issues])->mustRun();
+        $this->processOutput = $process->getOutput() . $process->getErrorOutput();
     }
 
     #[Then('the code is')]
     public function theCodeIs(PyStringNode $expected): void
     {
-        $actual = File\read($this->scenarioDirectory() . '/code.php');
+        $actual = (string) \file_get_contents($this->scenarioDirectory() . '/code.php');
 
-        invariant(
+        self::invariant(
             $actual === $this->codePreamble . "\n" . $expected->getRaw(),
             "The code differs from the expected one. Actual code:\n%s",
             $actual,

@@ -2,8 +2,8 @@
 namespace PHPUnit\Framework;
 
 /**
- * Psalm doesn't analyse a stubbed constructor, so it reports a property that a test case leaves uninitialized as
- * MissingConstructor, which TestCaseHandler suppresses when setUp() or another initializer sets it.
+ * Psalm reports a property that a test case leaves uninitialized, unless TestCaseHandler suppresses MissingConstructor
+ * because setUp() or another initializer sets it.
  */
 abstract class TestCase extends Assert implements Test, SelfDescribing
 {

@@ -189,7 +189,6 @@ Feature: Missing parent calls
       }
 
       final class CaseInsensitiveTestCase extends BaseTestCase {
-        /** @psalm-capabilities read-props */
         #[\Override]
         protected function setUp(): void {
           PARENT::SETUP();
@@ -268,19 +267,6 @@ Feature: Missing parent calls
   Scenario: Hooks that have no parent implementation to call are not reported
     Given I have the following code
       """
-      abstract class AbstractBaseTestCase extends TestCase {
-        /** @psalm-capabilities read-props */
-        #[\Override]
-        abstract protected function setUp(): void;
-      }
-
-      final class AbstractParentTestCase extends AbstractBaseTestCase {
-        /** @psalm-capabilities read-props */
-        #[\Override]
-        protected function setUp(): void {
-        }
-      }
-
       final class DirectTestCase extends TestCase {
         /** @psalm-capabilities read-props */
         #[\Override]

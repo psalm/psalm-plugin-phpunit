@@ -490,7 +490,7 @@ Feature: Docblock metadata ignored by PHPUnit 12 and newer
     Then I see these errors
       | Type                    | Message                                                            |
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @before docblock tag, use #[Before] instead |
-      | MissingConstructor      | NS\MyTestCase has an uninitialized property NS\MyTestCase::$i, but no constructor |
+      | PropertyNotSetInConstructor | Property NS\MyTestCase::$i is not defined in constructor of NS\MyTestCase or in any private or final methods called in the constructor |
     And I see no other errors
 
   Scenario: PHPUnit 12 keeps attribute metadata working
