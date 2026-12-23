@@ -1,6 +1,6 @@
 ---
 name: plugin-repro
-description: Use when reproducing a psalm-plugin-phpunit bug from the CLI, showing a new Behat scenario fails on the base branch, comparing plugin behaviour between a branch and origin/master, or comparing Psalm versions (lowest vs newest), or reading CI logs.
+description: Use when reproducing a psalm-plugin-phpunit bug from the CLI, showing a new fixture fails on the base branch, comparing plugin behaviour between a branch and origin/master, or comparing Psalm versions (lowest vs newest), or reading CI logs.
 ---
 
 # Plugin repros and version comparisons
@@ -19,10 +19,10 @@ description: Use when reproducing a psalm-plugin-phpunit bug from the CLI, showi
    ```
 
    - Dead-code behaviour (unused methods, providers, `UnusedMethodCall`) needs
-     `--find-dead-code`. Keep `findUnusedCode="false"`, as Behat does: `"true"` adds
+     `--find-dead-code`. Keep `findUnusedCode="false"`: `"true"` adds
      `PossiblyUnusedReturnValue` noise.
    - Put the repro under `src/` as a `*Test.php` file with `namespace NS;` and
-     `use PHPUnit\Framework\TestCase;`, like a Behat scenario does. Declare the class
+     `use PHPUnit\Framework\TestCase;`, like a fixture does. Declare the class
      `final` (otherwise `ClassMustBeFinal`).
 2. Run
    `cd <dir> && <worktree>/vendor/bin/psalm --no-cache --no-progress --output-format=compact`.
@@ -35,19 +35,17 @@ description: Use when reproducing a psalm-plugin-phpunit bug from the CLI, showi
    didn't run.
 4. Delete the scratch dir when done.
 
-To show a new scenario fails on the base, either use a CLI repro or run **just that
-scenario** in a base worktree (skill `pr-description`, AGENTS.md "Validating changes"):
+To show a new fixture fails on the base, either use a CLI repro or run **that fixture** in a
+base worktree (skill `pr-description`, AGENTS.md "Validating changes"):
 
 ```
-cd tools/behat && vendor/bin/behat ../../tests/acceptance/<Area>.feature:<line of Scenario:>
+composer test:psalm -- tests/psalm/<suite>/fixtures/<Area>/<Fixture>.php
 ```
-
-Never run the whole suite for this.
 
 ## Comparing branch and base
 
 - Second worktree on `origin/master`: `git worktree add <dir> origin/master`, outside the
-  repo directory, with its own real `vendor/` at the root and in `tools/behat`.
+  repo directory, with its own real `vendor/`.
 - Or reverse only the source change in the same worktree (AGENTS.md "Shell, worktrees and
   git").
 - Run each checkout's `vendor/bin/psalm` on the same scratch project and diff the outputs.
@@ -60,8 +58,7 @@ Check `vendor/bin/psalm --version` before trusting any result.
 - To compare the lowest and the newest, use two worktrees (or two scratch copies of the
   checkout), each with its own `vendor/`: one installed with
   `composer update --prefer-lowest --prefer-stable`, one with plain `composer update`
-  (as AGENTS.md "Locally"), and run the same scenario or scratch repro in each. Behat runs
-  the root `vendor/bin/psalm`, so the root install decides the version.
+  (as AGENTS.md "Locally"), and run the same fixture or scratch repro in each.
 - A difference between them is either a plugin bug on one version or a Psalm change
   (AGENTS.md "Psalm versions"). Report which it is.
 
@@ -71,5 +68,4 @@ Check `vendor/bin/psalm --version` before trusting any result.
   SHA silently lists nothing, and `--branch` can be stale.
 - `gh run view <id> --repo psalm/psalm-plugin-phpunit --log-failed`.
 - Check which Psalm each job resolved before reading a failure:
-  `gh run view <id> --repo psalm/psalm-plugin-phpunit --log | grep 'Locking vimeo/psalm'`
-  (a plain `vimeo/psalm` grep also matches the Psalm 6 that `tools/behat` installs).
+  `gh run view <id> --repo psalm/psalm-plugin-phpunit --log | grep 'Locking vimeo/psalm'`.
