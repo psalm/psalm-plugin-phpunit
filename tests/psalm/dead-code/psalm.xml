@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<psalm
+    errorLevel="1"
+    findUnusedCode="true"
+    findUnusedPsalmSuppress="true"
+    autoloader="../phpunit/11.5.0.php"
+    xmlns="https://getpsalm.org/schema/config"
+>
+    <projectFiles>
+        <directory name="fixtures"/>
+    </projectFiles>
+
+    <plugins>
+        <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
+    </plugins>
+
+    <issueHandlers>
+        <MissingClassConstType errorLevel="suppress"/>
+        <DeprecatedMethod errorLevel="suppress"/>
+        <NamedArgumentNotAllowed>
+            <errorLevel type="suppress">
+                <file name="fixtures/ExternalProviders/DataProviderExternalClassResolvedThroughImportAlias.php"/>
+            </errorLevel>
+        </NamedArgumentNotAllowed>
+    </issueHandlers>
+</psalm>

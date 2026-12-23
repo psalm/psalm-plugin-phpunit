@@ -20,6 +20,7 @@
         "vimeo/psalm": "^7.49 || dev-master"
     },
     "require-dev": {
+        "alies-dev/psalm-tester": "dev-feat/tester-1.1-adoption as 1.0.0",
         "friendsofphp/php-cs-fixer": "^3.88",
         "phpspec/prophecy-phpunit": "^2.5",
         "phpunit/phpunit": "^11.0 || ^12.0 || ^13.0"
@@ -29,6 +30,12 @@
         "phpspec/prophecy-phpunit": "<2.3.0",
         "phpunit/phpunit": "<11.0"
     },
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/alies-dev/psalm-tester"
+        }
+    ],
     "minimum-stability": "dev",
     "autoload": {
         "psr-4": {
@@ -54,6 +61,12 @@
             "@analyze"
         ],
         "cs-check": "php-cs-fixer check --diff",
-        "cs-fix": "php-cs-fixer fix"
+        "cs-fix": "php-cs-fixer fix",
+        "test": [
+            "@test:psalm",
+            "@test:phpunit"
+        ],
+        "test:phpunit": "phpunit",
+        "test:psalm": "psalm-tester run"
     }
 }

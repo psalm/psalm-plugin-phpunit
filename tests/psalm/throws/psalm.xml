@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<psalm
+    errorLevel="1"
+    findUnusedCode="false"
+    findUnusedPsalmSuppress="true"
+    checkForThrowsDocblock="true"
+    autoloader="../phpunit/11.5.0.php"
+    xmlns="https://getpsalm.org/schema/config"
+>
+    <projectFiles>
+        <directory name="fixtures"/>
+        <ignoreFiles>
+            <directory name="../../../vendor/phpspec/prophecy-phpunit"/>
+        </ignoreFiles>
+    </projectFiles>
+
+    <plugins>
+        <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
+    </plugins>
+
+    <ignoreExceptions>
+        <classAndDescendants name="UnderflowException"/>
+    </ignoreExceptions>
+
+    <issueHandlers>
+        <MissingClassConstType errorLevel="suppress"/>
+        <DeprecatedMethod errorLevel="suppress"/>
+        <InternalMethod>
+            <errorLevel type="suppress">
+                <file name="fixtures/ExpectException/MissingThrowsDocblockNotReportedAfterExpectException.php"/>
+            </errorLevel>
+        </InternalMethod>
+    </issueHandlers>
+</psalm>

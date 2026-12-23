@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<psalm
+    errorLevel="1"
+    findUnusedCode="false"
+    findUnusedPsalmSuppress="true"
+    autoloader="autoload.php"
+    xmlns="https://getpsalm.org/schema/config"
+>
+    <projectFiles>
+        <directory name="fixtures"/>
+    </projectFiles>
+
+    <plugins>
+        <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
+    </plugins>
+
+    <issueHandlers>
+        <MissingClassConstType errorLevel="suppress"/>
+        <DeprecatedMethod errorLevel="suppress"/>
+        <NamedArgumentNotAllowed>
+            <errorLevel type="suppress">
+                <file name="fixtures/Assertions/AssertEqualsDifferentMixedNullableNonScalarArguments.php"/>
+                <file name="fixtures/Assertions/AssertionsWithoutLiteralExpectationPlainCount.php"/>
+                <file name="fixtures/CoversTargets/MissingMethodsFunctionsCoversMethodUsesMethod.php"/>
+                <file name="fixtures/CoversTargets/ExistingTargetsCoversMethodCoversFunctionNotReported.php"/>
+                <file name="fixtures/Dependencies/NamedDependsExternalArgumentsResolvedName.php"/>
+                <file name="fixtures/IntersectionMocks/IntersectionStubsHaveTypeEveryListedInterface.php"/>
+            </errorLevel>
+        </NamedArgumentNotAllowed>
+        <PluginIssue name="UnspecificEqualsAssertion">
+            <errorLevel type="suppress">
+                <file name="fixtures/Assertions/AssertEqualsSuggestionCanSuppressedConfig.php"/>
+            </errorLevel>
+        </PluginIssue>
+    </issueHandlers>
+</psalm>

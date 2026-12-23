@@ -1,0 +1,8 @@
+<phpunit>
+    <testsuites>
+        <testsuite name="unit">
+            <directory>fixtures/Internal/LibraryCodeUsingCodeTestSuitesReported/tests</directory>
+            <directory>fixtures/Internal/LibraryCodeMayUseCodeTestSuitesMarkedApi/tests</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>
