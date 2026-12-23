@@ -10,8 +10,4 @@
         <directory name="src"/>
         <file name="lint-features.php"/>
     </projectFiles>
-
-    <plugins>
-        <pluginClass class="Psl\Psalm\Plugin"/>
-    </plugins>
 </psalm>

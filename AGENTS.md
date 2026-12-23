@@ -39,7 +39,7 @@ Layout:
 - `tests/acceptance/*.feature`: the Behat scenarios, the only test suite that CI runs. One file per area
   (`DataProviders`, `NamedDatasets`, `Narrowing`, `MockMethod`, ...): add a scenario to the file of the area
   it tests. Every file except `Prophecy.feature` has the same Background, which pins the PHPUnit version.
-- `tools/behat/`: a separate composer project (Behat, azjezz/psl, and Psalm ^6 used only to
+- `tools/behat/`: a separate composer project (Behat, Symfony Process and Filesystem, and Psalm ^6 used only to
   analyse `tools/behat/src/Context.php`). `Context` writes each scenario to
   `tools/behat/run/<random>/` and runs the **root** `vendor/bin/psalm` there.
 
