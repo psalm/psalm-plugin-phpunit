@@ -453,3 +453,128 @@ Feature: CliOnly
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: A test suite directory with a suffix marks only the files named with it
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory suffix="Test.php">src</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "src/WelcomeTest.php"
+      """
+      <?php
+      namespace NS;
+
+      $basePath = ExampleTest::applicationBasePath();
+      """
+    And I have the following code in "src/page.php"
+      """
+      <?php
+      namespace NS;
+
+      $name = 'other';
+      $basePath = ExampleTest::applicationBasePath();
+      """
+    And I have the following code
+      """
+      final class ExampleTest extends TestCase
+      {
+          public static function applicationBasePath(): string
+          {
+              return __DIR__;
+          }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type        | Message | Line |
+      | CliOnlyCall | The method NS\\ExampleTest::applicationBasePath() only runs from the command line (@psalm-cli-only), but this code may run outside of it: mark it @psalm-cli-only too, or check that PHP_SAPI === 'cli' first | 5 |
+    And I see no other errors
+
+  Scenario: A test suite directory with a prefix marks only the files named with it and the default suffix
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory prefix="Welcome">src</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "src/WelcomeTest.php"
+      """
+      <?php
+      namespace NS;
+
+      $basePath = ExampleTest::applicationBasePath();
+      """
+    And I have the following code in "src/WelcomePage.php"
+      """
+      <?php
+      namespace NS;
+
+      $name = 'other';
+      $basePath = ExampleTest::applicationBasePath();
+      """
+    And I have the following code in "src/PageTest.php"
+      """
+      <?php
+      namespace NS;
+
+      $name = 'other';
+      $title = 'other';
+      $basePath = ExampleTest::applicationBasePath();
+      """
+    And I have the following code
+      """
+      final class ExampleTest extends TestCase
+      {
+          public static function applicationBasePath(): string
+          {
+              return __DIR__;
+          }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type        | Message | Line |
+      | CliOnlyCall | The method NS\\ExampleTest::applicationBasePath() only runs from the command line (@psalm-cli-only), but this code may run outside of it: mark it @psalm-cli-only too, or check that PHP_SAPI === 'cli' first | 5 |
+      | CliOnlyCall | The method NS\\ExampleTest::applicationBasePath() only runs from the command line (@psalm-cli-only), but this code may run outside of it: mark it @psalm-cli-only too, or check that PHP_SAPI === 'cli' first | 6 |
+    And I see no other errors
+
+  Scenario: Code calling an interface of a test suite directory not named with its suffix is not reported
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <testsuites>
+          <testsuite name="unit">
+            <directory suffix="Test.php">src</directory>
+          </testsuite>
+        </testsuites>
+      </phpunit>
+      """
+    And I have the following code in "src/Greeter.php"
+      """
+      <?php
+      namespace NS;
+
+      interface Greeter
+      {
+          public function greet(string $name): string;
+      }
+      """
+    And I have the following code
+      """
+      function welcome(Greeter $greeter): string
+      {
+          return $greeter->greet('World');
+      }
+      """
+    When I run Psalm
+    Then I see no errors
