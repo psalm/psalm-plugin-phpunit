@@ -368,10 +368,12 @@ final class Context implements BehatContext
     {
         /** @var array{error?: array{kind: string, message: string}} $answer */
         $answer = \json_decode($this->processOutput(), true, flags: \JSON_THROW_ON_ERROR);
+        $error = $answer['error'] ?? null;
 
         self::invariant(
-            ($answer['error']['kind'] ?? null) === 'unsupported'
-            && \str_contains($answer['error']['message'], '/' . $file . ' is read by the plugin '),
+            $error !== null
+            && $error['kind'] === 'unsupported'
+            && \str_contains($error['message'], '/' . $file . ' is read by the plugin '),
             "The overlay was not refused as a file of the plugin: %s",
             $this->processOutput(),
         );
