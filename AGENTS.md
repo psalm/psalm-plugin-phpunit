@@ -203,6 +203,8 @@ workaround explicitly in the report.
   - `When I run Psalter with the issues "X"` runs `vendor/bin/psalter --issues=X` in the scenario
     directory and fails unless Psalter exits 0 (the failure shows the exit code and the output);
     `Then the code is` (a PyString) compares `code.php` with the preamble plus the given code.
+  - `When I run Psalm with an overlay of "<file>"` records the references first, so it takes two runs;
+    `Then the overlay is refused because "<file>" is read by the plugin` covers `Plugin::getFileReads()`.
 - Ways a scenario silently asserts nothing:
   - `I see no errors` for a missed-issue fix (it passes on the base): assert the issue with
     `I see these errors` + `I see no other errors`;

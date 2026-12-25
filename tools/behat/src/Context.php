@@ -63,7 +63,11 @@ final class Context implements BehatContext
     #[AfterScenario]
     public function cleanUpScenario(): void
     {
-        $this->filesystem->remove([$this->scenarioDirectory(), $this->versionShimFile()]);
+        $this->filesystem->remove([
+            $this->scenarioDirectory(),
+            $this->scenarioDirectory() . '-cache',
+            $this->versionShimFile(),
+        ]);
     }
 
     /** @psalm-assert true $condition */
@@ -334,6 +338,43 @@ final class Context implements BehatContext
     public function iRunPsalm(): void
     {
         $this->runPsalm([]);
+    }
+
+    /**
+     * An overlay needs the references that an earlier run records in the cache, so both runs share one next to the
+     * scenario directory. The file overlays itself: only its name matters.
+     */
+    #[When('I run Psalm with an overlay of :file')]
+    public function iRunPsalmWithAnOverlayOf(string $file): void
+    {
+        $this->writeConfig();
+
+        $env = ['XDG_CACHE_HOME' => $this->scenarioDirectory() . '-cache'];
+        $psalm = [__DIR__ . '/../../../vendor/bin/psalm', '--no-progress'];
+        (new Process([...$psalm, '--record-references'], $this->scenarioDirectory(), $env, timeout: null))->mustRun();
+
+        $process = new Process(
+            [...$psalm, '--overlay=' . $file . '=' . $file, '--output-format=json'],
+            $this->scenarioDirectory(),
+            $env,
+            timeout: null,
+        );
+        $this->exitCode = $process->run();
+        $this->processOutput = $process->getOutput();
+    }
+
+    #[Then('the overlay is refused because :file is read by the plugin')]
+    public function theOverlayIsRefusedBecauseTheFileIsReadByThePlugin(string $file): void
+    {
+        /** @var array{error?: array{kind: string, message: string}} $answer */
+        $answer = \json_decode($this->processOutput(), true, flags: \JSON_THROW_ON_ERROR);
+
+        self::invariant(
+            ($answer['error']['kind'] ?? null) === 'unsupported'
+            && \str_contains($answer['error']['message'], '/' . $file . ' is read by the plugin '),
+            "The overlay was not refused as a file of the plugin: %s",
+            $this->processOutput(),
+        );
     }
 
     #[Then('I see no errors')]

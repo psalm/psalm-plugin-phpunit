@@ -6,12 +6,21 @@ use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
 use Psalm\Plugin\PluginEntryPointInterface;
+use Psalm\Plugin\PluginFileReads;
+use Psalm\Plugin\PluginFileReadsInterface;
 use Psalm\Plugin\PluginFixableIssuesInterface;
 use Psalm\Plugin\RegistrationInterface;
 
 /** @psalm-suppress UnusedClass */
-final class Plugin implements PluginEntryPointInterface, PluginFixableIssuesInterface
+final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterface, PluginFixableIssuesInterface
 {
+    /** Every name that TestCaseHandler tries, not only the one it finds: a phpunit.xml added later wins over the others. */
+    #[\Override]
+    public function getFileReads(?\SimpleXMLElement $config = null): PluginFileReads
+    {
+        return PluginFileReads::only(['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist']);
+    }
+
     #[\Override]
     public function __invoke(RegistrationInterface $psalm, ?\SimpleXMLElement $config = null): void
     {
