@@ -38,6 +38,9 @@ Layout (a class goes to the directory of its role, only the entry point and its 
   keeps its meaning.
 - `src/Hooks/DatasetTypeHandler.php`: the `AfterExpressionAnalysis` hook that keeps the types of `#[TestWith]`
   and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
+- `src/Dataset/TestWithDatasets.php`: what the `#[TestWith]` and `#[TestWithJson]` attributes of a test pass, without
+  literal values, for `DataProviderNarrowingHandler`. It reads them from the method storage, as Psalm analyses the
+  method body before its attributes.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
   infers for each dataset of a static provider with only a native return type (never the merged type of all
   datasets), and of a provider with a `@return` type whose body provides no datasets. `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its
