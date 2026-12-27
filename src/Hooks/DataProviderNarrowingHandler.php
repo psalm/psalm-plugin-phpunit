@@ -72,7 +72,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
             return null;
         }
 
-        /** @var list<array{string, string}> $providers */
+        /** @var list<array{string, string, bool, bool}> $providers */
         $providers = $metadata['providers'];
 
         $provided = self::providedTypes($codebase, $self, $providers, $storage->params, (bool) $metadata['depends']);
@@ -97,7 +97,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
     /**
      * The type every provider of the test passes to a required parameter, by parameter offset.
      *
-     * @param list<array{string, string}> $providers
+     * @param list<array{string, string, bool, bool}> $providers
      * @param list<FunctionLikeParameter> $params
      * @return array<int, Union>
      */
