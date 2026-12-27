@@ -495,7 +495,7 @@ Feature: Assertions
           $this->assertNull($value);
           $this->assertTrue($flag);
           $this->assertSame(1, $int);
-          $this->assertSame(2, count($items));
+          $this->assertCount(2, $items);
         }
       }
       """
@@ -755,5 +755,382 @@ Feature: Assertions
         public function check(MyTestCase $testCase, ?int $value): void {
           $testCase->assertNull($value);
         }
+      }
+      """
+
+  Scenario: Psalter replaces count comparisons with assertCount()
+    Given I have the following code
+      """
+      use function count as total;
+
+      final class MyTestCase extends TestCase {
+        public function testCount(): void {
+          $items = array_fill(0, random_int(1, 5), 'a');
+          $object = new \ArrayObject($items);
+          $expected = random_int(1, 5);
+          $this->assertSame(3, count($items));
+          self::assertSame(\count($items), 3);
+          self::assertSame(3, total($items));
+          static::assertNotSame(3, count($items), 'Must differ');
+          $this->assertEquals($expected, count($items));
+          $this->assertNotEquals(count($items), $expected, "Not $expected");
+          $this->assertSame(3, $object->count());
+          $this->assertSame($object->count(), $expected, 'Object ' . $expected);
+          $this->assertSame(3, (clone $object)->count());
+          $this->assertSame(count($items, ), 3, );
+          $this->assertSame((count($items)), (3));
+          $this->assertSame(3, count($items), strrev('Array'));
+          $this->assertSame(
+            // expected
+            3,
+            // actual
+            $object
+              ->count(), // after
+            'Multi-line',
+          );
+          $this->assertSame(
+            count($items),
+            3,
+            'Message', // why
+          );
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion"
+    And I run Psalter with the issues "UnspecificCountAssertion"
+    Then the code is
+      """
+      use function count as total;
+
+      final class MyTestCase extends TestCase {
+        public function testCount(): void {
+          $items = array_fill(0, random_int(1, 5), 'a');
+          $object = new \ArrayObject($items);
+          $expected = random_int(1, 5);
+          $this->assertCount(3, $items);
+          self::assertCount(3, $items);
+          self::assertCount(3, $items);
+          static::assertNotCount(3, $items, 'Must differ');
+          $this->assertCount($expected, $items);
+          $this->assertNotCount($expected, $items, "Not $expected");
+          $this->assertCount(3, $object);
+          $this->assertCount($expected, $object, 'Object ' . $expected);
+          $this->assertCount(3, (clone $object));
+          $this->assertCount(3, $items, );
+          $this->assertCount((3), ($items));
+          $this->assertCount(3, $items, strrev('Array'));
+          $this->assertCount(
+            // expected
+            3,
+            // actual
+            $object, // after
+            'Multi-line',
+          );
+          $this->assertCount(
+            3,
+            $items,
+            'Message', // why
+          );
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Psalter keeps count comparisons that assertCount() may not be equivalent to
+    Given I have the following code
+      """
+      final class Bag implements \Countable {
+        public int $reads = 0;
+
+        #[\Override]
+        public function count(): int {
+          return ++$this->reads;
+        }
+      }
+
+      final class Text implements \Countable {
+        /**
+         * @return int|string
+         */
+        #[\ReturnTypeWillChange]
+        public function count() {
+          return '1';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param list<int>|null $nullable
+         * @param array<int>|\Iterator<int, int> $iterable
+         */
+        public function check(mixed $mixed, ?array $nullable, array|\Iterator $iterable): void {
+          $this->assertSame(3, count($mixed));
+          $this->assertSame(3, count($nullable));
+          $this->assertSame(3, count($iterable));
+        }
+
+        public function testOrder(): void {
+          $items = ['a'];
+          $object = new \ArrayObject($items);
+          $bag = new Bag();
+          $this->assertSame(count($items), array_push($items, 'b'));
+          $this->assertSame(count($items), count(array_reverse($items)));
+          $this->assertSame($bag->count(), $bag->reads);
+          $this->assertSame(1, count($object), (string) $object->offsetUnset(0));
+          $this->assertSame(1, count(/* why */ $items));
+          $this->assertSame(1, $object /* why */ ->count());
+          $this->assertSame(/* actual */ count($items), 1);
+          $this->assertSame(
+            count($items), // actual
+            1,
+          );
+          $this->assertSame(count($items), 1 /* expected */);
+          $this->assertSame(1, (new Text())->count());
+        }
+
+        public function testMessage(\ArrayObject $object, \Stringable $message): void {
+          $this->assertSame(1, count($object), $message);
+          $this->assertSame(1, count($object), 'Items: ' . $message);
+          $this->assertSame(1, count($object), "Items: $message");
+          $this->assertSame(1, count($object), $this->magic);
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion"
+    Then the code is
+      """
+      final class Bag implements \Countable {
+        public int $reads = 0;
+
+        #[\Override]
+        public function count(): int {
+          return ++$this->reads;
+        }
+      }
+
+      final class Text implements \Countable {
+        /**
+         * @return int|string
+         */
+        #[\ReturnTypeWillChange]
+        public function count() {
+          return '1';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param list<int>|null $nullable
+         * @param array<int>|\Iterator<int, int> $iterable
+         */
+        public function check(mixed $mixed, ?array $nullable, array|\Iterator $iterable): void {
+          $this->assertSame(3, count($mixed));
+          $this->assertSame(3, count($nullable));
+          $this->assertSame(3, count($iterable));
+        }
+
+        public function testOrder(): void {
+          $items = ['a'];
+          $object = new \ArrayObject($items);
+          $bag = new Bag();
+          $this->assertSame(count($items), array_push($items, 'b'));
+          $this->assertSame(count($items), count(array_reverse($items)));
+          $this->assertSame($bag->count(), $bag->reads);
+          $this->assertSame(1, count($object), (string) $object->offsetUnset(0));
+          $this->assertSame(1, count(/* why */ $items));
+          $this->assertSame(1, $object /* why */ ->count());
+          $this->assertSame(/* actual */ count($items), 1);
+          $this->assertSame(
+            count($items), // actual
+            1,
+          );
+          $this->assertSame(count($items), 1 /* expected */);
+          $this->assertSame(1, (new Text())->count());
+        }
+
+        public function testMessage(\ArrayObject $object, \Stringable $message): void {
+          $this->assertSame(1, count($object), $message);
+          $this->assertSame(1, count($object), 'Items: ' . $message);
+          $this->assertSame(1, count($object), "Items: $message");
+          $this->assertSame(1, count($object), $this->magic);
+        }
+      }
+      """
+
+  Scenario: Psalter keeps a count comparison of a trait that only some of its classes could change
+    Given I have the following code
+      """
+      final class Query {
+        public function count(): int {
+          return 1;
+        }
+      }
+
+      trait CountsItems {
+        public function testCount(): void {
+          $this->assertSame(1, $this->items()->count());
+          $this->assertSame($this->items()->count(), 1);
+        }
+      }
+
+      final class ObjectTestCase extends TestCase {
+        use CountsItems;
+
+        private function items(): \ArrayObject {
+          return new \ArrayObject([1]);
+        }
+      }
+
+      final class QueryTestCase extends TestCase {
+        use CountsItems;
+
+        private function items(): Query {
+          return new Query();
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion"
+    Then the code is
+      """
+      final class Query {
+        public function count(): int {
+          return 1;
+        }
+      }
+
+      trait CountsItems {
+        public function testCount(): void {
+          $this->assertSame(1, $this->items()->count());
+          $this->assertSame($this->items()->count(), 1);
+        }
+      }
+
+      final class ObjectTestCase extends TestCase {
+        use CountsItems;
+
+        private function items(): \ArrayObject {
+          return new \ArrayObject([1]);
+        }
+      }
+
+      final class QueryTestCase extends TestCase {
+        use CountsItems;
+
+        private function items(): Query {
+          return new Query();
+        }
+      }
+      """
+
+  Scenario: Psalter keeps count comparisons that are suppressed
+    Given I have the following code
+      """
+      final class MethodTestCase extends TestCase {
+        /**
+         * @psalm-suppress UnspecificCountAssertion
+         */
+        public function testCount(): void {
+          $this->assertSame(1, count(['a']));
+        }
+      }
+
+      /**
+       * @psalm-suppress UnspecificCountAssertion
+       */
+      final class ClassTestCase extends TestCase {
+        public function testCount(): void {
+          $this->assertSame(1, count(['a']));
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion"
+    Then the code is
+      """
+      final class MethodTestCase extends TestCase {
+        /**
+         * @psalm-suppress UnspecificCountAssertion
+         */
+        public function testCount(): void {
+          $this->assertSame(1, count(['a']));
+        }
+      }
+
+      /**
+       * @psalm-suppress UnspecificCountAssertion
+       */
+      final class ClassTestCase extends TestCase {
+        public function testCount(): void {
+          $this->assertSame(1, count(['a']));
+        }
+      }
+      """
+
+  Scenario: Psalter keeps count comparisons suppressed in the config
+    Given the config suppresses the plugin issue "UnspecificCountAssertion"
+    And I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        public function testCount(): void {
+          $this->assertSame(1, count(['a']));
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion"
+    Then the code is
+      """
+      final class MyTestCase extends TestCase {
+        public function testCount(): void {
+          $this->assertSame(1, count(['a']));
+        }
+      }
+      """
+
+  Scenario: Psalter keeps assertions of a trait that another class resolves to its own method
+    Given I have the following code
+      """
+      final class Helper {
+        use Asserts;
+
+        public static function assertSame(mixed $expected, mixed $actual): void {}
+
+        public static function assertEquals(mixed $expected, mixed $actual): void {}
+      }
+
+      trait Asserts {
+        public static function check(?int $value, bool $flag, int $int): void {
+          self::assertSame(1, count([1]));
+          self::assertSame(null, $value);
+          self::assertSame($flag, true);
+          self::assertEquals(1, $int);
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        use Asserts;
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion,UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificEqualsAssertion"
+    Then the code is
+      """
+      final class Helper {
+        use Asserts;
+
+        public static function assertSame(mixed $expected, mixed $actual): void {}
+
+        public static function assertEquals(mixed $expected, mixed $actual): void {}
+      }
+
+      trait Asserts {
+        public static function check(?int $value, bool $flag, int $int): void {
+          self::assertSame(1, count([1]));
+          self::assertSame(null, $value);
+          self::assertSame($flag, true);
+          self::assertEquals(1, $int);
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        use Asserts;
       }
       """

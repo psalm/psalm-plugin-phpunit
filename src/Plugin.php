@@ -3,6 +3,7 @@
 namespace Psalm\PhpUnitPlugin;
 
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
+use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
 use Psalm\Plugin\PluginEntryPointInterface;
@@ -72,6 +73,7 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
             UnspecificEqualsAssertion::class,
             UnspecificNullAssertion::class,
             UnspecificBooleanAssertion::class,
+            UnspecificCountAssertion::class,
         ];
     }
 }

@@ -19,8 +19,9 @@ Layout:
 - `src/Hooks/AssertSameSuggestionHandler.php` and `src/Issue/Unspecific*Assertion.php`: the
   `AfterMethodCallAnalysis` hook and plugin issues that suggest `assertNull()`, `assertTrue()` /
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
-  for two arguments of one scalar type. Psalter fixes the null, boolean and equals suggestions
-  (`Plugin` declares them with `PluginFixableIssuesInterface`), not the count ones.
+  for two arguments of one scalar type. Psalter fixes them (`Plugin` declares every fixable issue with
+  `PluginFixableIssuesInterface`), a count comparison only when `assertCount()` is equivalent. Code analysed
+  several times (traits, loops) is only fixed when each analysis agrees (`FileManipulationBuffer::veto()`).
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
   infers for each dataset of a static provider with only a native return type (never the merged type of all
   datasets). `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its

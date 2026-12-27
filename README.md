@@ -83,10 +83,15 @@ self::assertSame(3, count($items)); // UnspecificCountAssertion
 self::assertEquals(1, $int); // UnspecificEqualsAssertion
 ```
 
-Psalter fixes the null, boolean and equals ones.
+Psalter fixes them, except count comparisons that `assertCount()` may not be equivalent to.
 
 ```bash
-vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificEqualsAssertion
+vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion
+```
+
+```php
+self::assertCount(3, $items); // fixed
+self::assertSame(3, count($mixed)); // not fixed, assertCount() accepts more types than count()
 ```
 
 ### Mocks and doubles
