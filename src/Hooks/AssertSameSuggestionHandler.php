@@ -16,6 +16,7 @@ use Psalm\CodeLocation;
 use Psalm\FileManipulation;
 use Psalm\IssueBuffer;
 use Psalm\Node\VirtualNode;
+use Psalm\PhpUnitPlugin\Fix\AssertCountFix;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
@@ -28,7 +29,7 @@ use Psalm\Type\Union;
 /**
  * Suggests the dedicated assertion for assertSame(null|true|false, ...) and assertSame(n, count(...)) in either
  * argument order, and assertSame() over assertEquals() when both arguments are of the same scalar type. Psalter
- * fixes the null, boolean and equals suggestions (see Plugin::getFixableIssues()), never the count ones.
+ * fixes them (see Plugin::getFixableIssues()), a count one only in the usual argument order.
  */
 final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterface
 {
@@ -78,6 +79,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         $literal = self::literalName($expected);
         $fixedName = null;
         $dropLiteral = null;
+        $countFix = null;
 
         // assertEquals(true, 1) passes while assertTrue(1) fails, so assertEquals() needs a bool actual
         if (
@@ -109,6 +111,10 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
                 $name,
                 $swapped ? 'count(...), ...' : '..., count(...)',
             );
+            $countName = 'assert' . $not . 'Count';
+            if (!$swapped && self::replacements($call, $countName, null, $event) !== []) {
+                $countFix = AssertCountFix::of($call, $actual, $countName, $event);
+            }
         } elseif (
             isset(self::EQUALS_METHODS[$method])
             && ($family = self::scalarFamily($expected, $event)) !== null
@@ -129,7 +135,9 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
 
         $source = $event->getStatementsSource();
         $issue = new $issueClass($message, new CodeLocation($source, $call));
-        $replacements = $fixedName === null ? [] : self::replacements($call, $fixedName, $dropLiteral, $event);
+        $replacements = $fixedName === null
+            ? \array_filter([$countFix])
+            : self::replacements($call, $fixedName, $dropLiteral, $event);
 
         if ($replacements !== [] && $event->getCodebase()->shouldFixIssue($issue, $source->getSuppressedIssues())) {
             $event->setFileReplacements([...$event->getFileReplacements(), ...$replacements]);

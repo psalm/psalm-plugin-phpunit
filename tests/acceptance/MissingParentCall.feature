@@ -640,3 +640,345 @@ Feature: Missing parent calls
       | MissingParentCall | Missing call to parent::assertPreConditions()  |
       | MissingParentCall | Missing call to parent::assertPostConditions() |
     And I see no other errors
+
+  Scenario: Psalter adds the parent call last in tear down methods and first in the others
+    Given I have the following code
+      """
+      abstract class BaseTestCase extends TestCase {
+        #[\Override]
+        protected function setUp(): void {
+          parent::setUp();
+        }
+
+        #[\Override]
+        protected function tearDown(): void {
+          parent::tearDown();
+        }
+
+        #[\Override]
+        protected function assertPreConditions(): void {
+          parent::assertPreConditions();
+        }
+
+        #[\Override]
+        public static function tearDownAfterClass(): void {
+          parent::tearDownAfterClass();
+        }
+      }
+
+      final class StatementsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          // Why
+          echo 'setUp'; // trailing
+        }
+
+        #[\Override]
+        protected function assertPreConditions(): void {
+          echo 'assertPreConditions';
+        }
+
+        #[\Override]
+        protected function tearDown(): void {
+          // Why
+          echo 'tearDown'; // trailing
+          // end
+        }
+
+        #[\Override]
+        public static function tearDownAfterClass(): void {
+          echo 'tearDownAfterClass';
+        }
+      }
+
+      final class EmptyTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+        }
+
+        #[\Override]
+        protected function tearDown(): void {}
+      }
+
+      final class SingleLineTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void { echo 'setUp'; }
+
+        #[\Override]
+        protected function tearDown(): void { echo 'tearDown'; }
+      }
+      """
+    When I run Psalter with the issues "MissingParentCall"
+    Then the code is
+      """
+      abstract class BaseTestCase extends TestCase {
+        #[\Override]
+        protected function setUp(): void {
+          parent::setUp();
+        }
+
+        #[\Override]
+        protected function tearDown(): void {
+          parent::tearDown();
+        }
+
+        #[\Override]
+        protected function assertPreConditions(): void {
+          parent::assertPreConditions();
+        }
+
+        #[\Override]
+        public static function tearDownAfterClass(): void {
+          parent::tearDownAfterClass();
+        }
+      }
+
+      final class StatementsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          parent::setUp();
+          // Why
+          echo 'setUp'; // trailing
+        }
+
+        #[\Override]
+        protected function assertPreConditions(): void {
+          parent::assertPreConditions();
+          echo 'assertPreConditions';
+        }
+
+        #[\Override]
+        protected function tearDown(): void {
+          // Why
+          echo 'tearDown'; // trailing
+          // end
+          parent::tearDown();
+        }
+
+        #[\Override]
+        public static function tearDownAfterClass(): void {
+          echo 'tearDownAfterClass';
+          parent::tearDownAfterClass();
+        }
+      }
+
+      final class EmptyTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          parent::setUp();
+        }
+
+        #[\Override]
+        protected function tearDown(): void { parent::tearDown(); }
+      }
+
+      final class SingleLineTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void { parent::setUp(); echo 'setUp'; }
+
+        #[\Override]
+        protected function tearDown(): void { echo 'tearDown'; parent::tearDown(); }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Psalter keeps fixture methods whose parent call may be skipped or run twice, those of traits and suppressed ones
+    Given I have the following code
+      """
+      abstract class BaseTestCase extends TestCase {
+        #[\Override]
+        protected function setUp(): void {
+          parent::setUp();
+        }
+
+        #[\Override]
+        protected function tearDown(): void {
+          parent::tearDown();
+        }
+      }
+
+      final class ReturnsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          if (random_int(0, 1) === 1) {
+            return;
+          }
+        }
+      }
+
+      final class ThrowsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          if (random_int(0, 1) === 1) {
+            throw new \LogicException('No');
+          }
+        }
+      }
+
+      final class ExitsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          random_int(0, 1) === 1 && exit(1);
+        }
+      }
+
+      final class GoesTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          if (random_int(0, 1) === 1) {
+            goto end;
+          }
+          echo 'no';
+          end:
+        }
+      }
+
+      final class CallsInClosureTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          $call = function (): void {
+            parent::setUp();
+          };
+          $call();
+        }
+      }
+
+      final class CallsGrandparentTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          TestCase::setUp();
+        }
+      }
+
+      trait Hooks {
+        #[\Override]
+        protected function setUp(): void {
+          echo 'setUp';
+        }
+      }
+
+      final class TraitTestCase extends BaseTestCase {
+        use Hooks;
+      }
+
+      final class SuppressedTestCase extends BaseTestCase {
+        /**
+         * @psalm-suppress MissingParentCall
+         */
+        #[\Override]
+        protected function setUp(): void {
+          echo 'setUp';
+        }
+      }
+
+      final class ControlTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          if (random_int(0, 1) === 1) {
+            return;
+          }
+          echo 'setUp';
+        }
+      }
+      """
+    When I run Psalter with the issues "MissingParentCall"
+    Then the code is
+      """
+      abstract class BaseTestCase extends TestCase {
+        #[\Override]
+        protected function setUp(): void {
+          parent::setUp();
+        }
+
+        #[\Override]
+        protected function tearDown(): void {
+          parent::tearDown();
+        }
+      }
+
+      final class ReturnsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          if (random_int(0, 1) === 1) {
+            return;
+          }
+        }
+      }
+
+      final class ThrowsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          if (random_int(0, 1) === 1) {
+            throw new \LogicException('No');
+          }
+        }
+      }
+
+      final class ExitsTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          random_int(0, 1) === 1 && exit(1);
+        }
+      }
+
+      final class GoesTestCase extends BaseTestCase {
+        #[\Override]
+        protected function tearDown(): void {
+          if (random_int(0, 1) === 1) {
+            goto end;
+          }
+          echo 'no';
+          end:
+        }
+      }
+
+      final class CallsInClosureTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          $call = function (): void {
+            parent::setUp();
+          };
+          $call();
+        }
+      }
+
+      final class CallsGrandparentTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          TestCase::setUp();
+        }
+      }
+
+      trait Hooks {
+        #[\Override]
+        protected function setUp(): void {
+          echo 'setUp';
+        }
+      }
+
+      final class TraitTestCase extends BaseTestCase {
+        use Hooks;
+      }
+
+      final class SuppressedTestCase extends BaseTestCase {
+        /**
+         * @psalm-suppress MissingParentCall
+         */
+        #[\Override]
+        protected function setUp(): void {
+          echo 'setUp';
+        }
+      }
+
+      final class ControlTestCase extends BaseTestCase {
+        #[\Override]
+        protected function setUp(): void {
+          parent::setUp();
+          if (random_int(0, 1) === 1) {
+            return;
+          }
+          echo 'setUp';
+        }
+      }
+      """

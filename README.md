@@ -62,6 +62,17 @@ public static function refunds(): array
 public function testRefund(int $cents): void {}
 ```
 
+Psalter makes a provider `public static`, also one of a parent or another class. It keeps providers that may need an instance, override a method or are overridden, and those of traits.
+
+```bash
+vendor/bin/psalter --issues=InvalidDataProvider
+```
+
+```php
+private function amounts(): array { return [[1]]; } // fixed
+public function orders(): array { return [[$this->order()]]; } // not fixed, uses $this
+```
+
 ### Test discovery and unused code
 
 Tests, providers and `TestCase` classes are not unused code. Properties set in `setUp()` or a `#[Before]` method are initialized (no `MissingConstructor`). Exceptions declared by PHPUnit's API are not `MissingThrowsDocblock`.
@@ -102,10 +113,16 @@ self::assertNotEmpty($flag); // UnspecificEmptyAssertion: assertTrue($flag)
 self::assertEmpty($string); // no issue
 ```
 
-Psalter fixes the null, boolean, equals and empty ones.
+Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`, and not in traits.
 
 ```bash
-vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificEqualsAssertion,UnspecificEmptyAssertion
+vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion,UnspecificEmptyAssertion
+```
+
+```php
+self::assertCount(3, $items); // fixed
+self::assertSame(3, count($mixed)); // not fixed, may not be countable
+self::assertSame(count($items), 3); // not fixed, other argument order
 ```
 
 ### Mocks and doubles
@@ -134,6 +151,20 @@ When a base test case declares `setUp()`, `tearDown()` or another fixture hook, 
 final class OrderTest extends DatabaseTestCase
 {
     protected function setUp(): void {} // MissingParentCall
+}
+```
+
+Psalter adds the call last in `tearDown()` and `tearDownAfterClass()`, first in the other hooks. It keeps trait methods, and tear down hooks with a `return`, `throw`, `exit` or `goto`.
+
+```bash
+vendor/bin/psalter --issues=MissingParentCall
+```
+
+```php
+protected function tearDown(): void
+{
+    $this->order = null;
+    parent::tearDown(); // added
 }
 ```
 

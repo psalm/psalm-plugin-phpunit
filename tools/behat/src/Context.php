@@ -530,13 +530,24 @@ final class Context implements BehatContext
         $this->processOutput = $process->getOutput() . $process->getErrorOutput();
     }
 
+    #[Then('the code in :file is')]
+    public function theCodeInIs(string $file, PyStringNode $expected): void
+    {
+        $this->assertCode($file, $expected->getRaw());
+    }
+
     #[Then('the code is')]
     public function theCodeIs(PyStringNode $expected): void
     {
-        $actual = (string) \file_get_contents($this->scenarioDirectory() . '/code.php');
+        $this->assertCode('code.php', $this->codePreamble . "\n" . $expected->getRaw());
+    }
+
+    private function assertCode(string $file, string $expected): void
+    {
+        $actual = (string) \file_get_contents($this->scenarioDirectory() . '/' . $file);
 
         self::invariant(
-            $actual === $this->codePreamble . "\n" . $expected->getRaw(),
+            $actual === $expected,
             "The code differs from the expected one. Actual code:\n%s",
             $actual,
         );

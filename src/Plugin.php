@@ -2,7 +2,10 @@
 
 namespace Psalm\PhpUnitPlugin;
 
+use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
+use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
+use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEmptyAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
@@ -73,9 +76,12 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
     public function getFixableIssues(?\SimpleXMLElement $config = null): array
     {
         return [
+            InvalidDataProvider::class,
+            MissingParentCall::class,
             UnspecificEqualsAssertion::class,
             UnspecificNullAssertion::class,
             UnspecificBooleanAssertion::class,
+            UnspecificCountAssertion::class,
             UnspecificEmptyAssertion::class,
         ];
     }
