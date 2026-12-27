@@ -31,8 +31,6 @@ use Psalm\Storage\Assertion\IsGreaterThanOrEqualTo;
 use Psalm\Storage\Assertion\IsLessThan;
 use Psalm\Storage\Assertion\IsLessThanOrEqualTo;
 use Psalm\Storage\Assertion\IsNotIdentical;
-use Psalm\Storage\Assertion\IsNotType;
-use Psalm\Storage\Assertion\IsType;
 use Psalm\Storage\Assertion\NonEmptyCountable;
 use Psalm\Storage\Assertion\NotNonEmptyCountable;
 use Psalm\Type;
@@ -157,7 +155,6 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     ): void {
         $context = $event->getContext();
         $newTypes = [];
-        $kinds = [];
         $properties = [];
         foreach ($assertions as [$expr, $assertion, $nullPasses]) {
             $varId = self::hasKnownOffsets($expr, $nullPasses, $source)
@@ -165,94 +162,65 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                 : null;
             if ($varId !== null) {
                 $newTypes[$varId][] = [$assertion];
-                // assertArrayHasKey() and assertArrayNotHasKey() assert on the array
-                $value = $expr instanceof VirtualArrayDimFetch ? $expr->var : $expr;
-                $kinds += self::kind($value, $context->self, $source);
-                $properties += self::property($value, $context->self, $source);
+                while ($expr instanceof ArrayDimFetch) {
+                    $expr = $expr->var;
+                }
+                $propertyId = $expr instanceof Variable ? null : self::varId($expr, $context->self, $source);
+                if ($propertyId !== null) {
+                    $properties[$propertyId] = $expr;
+                }
             }
         }
 
-        if ($newTypes === [] || self::narrow($newTypes, $context, $source) || $properties === []) {
+        if ($newTypes === [] || self::reconcile($newTypes, $context, $context, $source)) {
             return;
         }
 
-        // The assertion always fails for the known type. That type is outdated if a call changed the property where
-        // Psalm can't see it: narrow the declared one. If that fails too, a docblock is wrong: keep the known type.
+        // The assertion always fails for the known type. A call may have changed the property where Psalm can't see it:
+        // narrow what a new read of the property gives. If that fails too, a docblock is wrong: keep the known type.
         $declared = clone $context;
-        self::forget($properties, $declared);
-        IssueBuffer::startRecording();
-        foreach ($properties as $property) {
-            ExpressionAnalyzer::analyze($source, $property, $declared);
-        }
-        IssueBuffer::clearRecordingLevel();
-        IssueBuffer::stopRecording();
+        foreach ($properties as $propertyId => $property) {
+            $known = $context->vars_in_scope[$propertyId] ?? null;
+            if ($known === null) {
+                return;
+            }
 
-        if (self::narrow($kinds, $declared, $source) && self::narrow($newTypes, $declared, $source)) {
-            self::forget($properties, $context);
-            $context->vars_in_scope = $declared->vars_in_scope;
-            $context->references_in_scope = $declared->references_in_scope;
+            $declared->remove($propertyId);
+            IssueBuffer::startRecording();
+            ExpressionAnalyzer::analyze($source, clone $property, $declared);
+            IssueBuffer::clearRecordingLevel();
+            IssueBuffer::stopRecording();
+
+            // What the test excluded before is most likely still excluded
+            $builder = ($declared->vars_in_scope[$propertyId] ?? $known)->getBuilder();
+            foreach (['null', 'false'] as $type) {
+                if (!$known->hasType($type) && !$builder->isSingleAtomic()) {
+                    $builder->removeType($type);
+                }
+            }
+            $declared->vars_in_scope[$propertyId] = $builder->freeze();
         }
+
+        self::reconcile($newTypes, $declared, $context, $source);
     }
 
     /**
-     * What stays true of a value that changed: it is still an array, an int or not null if the test relied on that
-     *
-     * @return array<string, list{list{Assertion}}>
+     * @param non-empty-array<string, non-empty-list<array{Assertion}>> $newTypes
+     * @return bool false if the assertions contradict the known types: the context stays the same then
      */
-    private static function kind(Expr $expr, ?string $self, StatementsAnalyzer $source): array
-    {
-        $varId = self::varId($expr, $self, $source);
-        $type = $source->getNodeTypeProvider()->getType($expr);
-        $kind = match (true) {
-            $type === null || $type->isNullable() => null,
-            $type->isArray() => new IsType(Type::getArrayAtomic()),
-            $type->isInt() => new IsType(new TInt()),
-            default => new IsNotType(new TNull()),
-        };
-
-        return $varId === null || $kind === null ? [] : [$varId => [[$kind]]];
-    }
-
-    /**
-     * @return array<string, Expr> the property that is or holds the expression, by its id
-     */
-    private static function property(Expr $expr, ?string $self, StatementsAnalyzer $source): array
-    {
-        while ($expr instanceof ArrayDimFetch) {
-            $expr = $expr->var;
-        }
-
-        $varId = $expr instanceof PropertyFetch || $expr instanceof StaticPropertyFetch
-            ? self::varId($expr, $self, $source)
-            : null;
-
-        // Cloned, as Psalm keeps the type of an expression by its node
-        return $varId === null ? [] : [$varId => clone $expr];
-    }
-
-    /**
-     * @param array<string, Expr> $properties
-     */
-    private static function forget(array $properties, Context $context): void
-    {
-        foreach ($properties as $varId => $_) {
-            $context->remove($varId);
-        }
-    }
-
-    /**
-     * @param array<string, non-empty-list<array{Assertion}>> $newTypes
-     * @return bool false if the assertions contradict the known types, which are kept then
-     */
-    private static function narrow(array $newTypes, Context $context, StatementsAnalyzer $source): bool
-    {
+    private static function reconcile(
+        array $newTypes,
+        Context $known,
+        Context $context,
+        StatementsAnalyzer $source,
+    ): bool {
         $changed = [];
         // No code location: a redundant or impossible assertion is not an issue of the test
         [$types, $references] = Reconciler::reconcileKeyedTypes(
             $newTypes,
             [],
-            $context->vars_in_scope,
-            $context->references_in_scope,
+            $known->vars_in_scope,
+            $known->references_in_scope,
             $changed,
             [],
             $source,
