@@ -40,6 +40,7 @@ public static function amounts(): iterable
 }
 
 #[DataProvider('amounts')] // InvalidArgument
+#[TestWith([200])] // IgnoredTestWith
 public function testAmount(int $cents): void {}
 
 #[DataProvider('amunts')] // UndefinedMethod

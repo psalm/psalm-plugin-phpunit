@@ -1928,7 +1928,146 @@ Feature: Datasets
       | InvalidArgument | Argument 1 of NS\MyTestCase::testSomething expects int, 'not an int' provided by #[TestWith]:(list{list{'not an int'}}) |
     And I see no other errors
 
-  Scenario: #[TestWith] is ignored next to a data provider
+  Scenario: Each #[TestWith] next to a #[DataProvider] is reported as ignored
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\TestWith;
+      use PHPUnit\Framework\Attributes\TestWithJson;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          return [[1]];
+        }
+
+        #[TestWith(['not an int'])]
+        #[DataProvider('provide')]
+        #[TestWith([2])]
+        #[TestWithJson('["not an int"]')]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                           | Line |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute     | 18   |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute     | 20   |
+      | IgnoredTestWith | PHPUnit ignores #[TestWithJson] next to a data provider attribute | 21   |
+    And I see no other errors
+
+  Scenario: #[TestWith] next to an external or unreadable data provider is reported as ignored
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\DataProviderExternal;
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class Provider {
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          return [[1]];
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        private const NAME = 'provide';
+
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          return [[1]];
+        }
+
+        #[DataProviderExternal(Provider::class, 'provide')]
+        #[TestWith([2])]
+        public function testExternal(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider(self::NAME)]
+        #[TestWith([2])]
+        public function testUnreadable(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                       | Line |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute | 31   |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute | 37   |
+    And I see no other errors
+
+  Scenario: #[TestWith] next to a #[DataProviderClosure] is reported as ignored
+    Given PHPUnit identifies as version "13.1.0"
+    And PHPUnit declares the DataProviderClosure attribute
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProviderClosure;
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class MyTestCase extends TestCase {
+        #[DataProviderClosure(static fn (): iterable => [[1]])]
+        #[TestWith(['not an int'])]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                       | Line |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute | 10   |
+    And I see no other errors
+
+  Scenario: An ignored #[TestWith] of a trait test is reported once
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      trait MyTests {
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        #[TestWith([2])]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        use MyTests;
+      }
+
+      final class MyOtherTestCase extends TestCase {
+        use MyTests;
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                       | Line |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute | 18   |
+    And I see no other errors
+
+  Scenario: An ignored #[TestWith] can be suppressed on the test method
     Given I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -1943,8 +2082,11 @@ Feature: Datasets
           return [[1]];
         }
 
+        /**
+         * @psalm-suppress IgnoredTestWith
+         */
         #[DataProvider('provide')]
-        #[TestWith(['not an int'])]
+        #[TestWith([2])]
         public function testSomething(int $value): void {
           $this->assertSame(1, $value);
         }
