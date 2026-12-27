@@ -62,6 +62,7 @@ use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
 use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
 use Psalm\PhpUnitPlugin\DocblockSpecials;
 use Psalm\PhpUnitPlugin\Fix\DataProviderFix;
+use Psalm\PhpUnitPlugin\Issue\IgnoredTestWith;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\PhpUnitVersion;
 use Psalm\PhpUnitPlugin\Suppressions;
@@ -564,8 +565,12 @@ final class TestCaseHandler implements
 
             $providers = self::getDataProviders($stmt_method, $method_aliases, $class_storage);
             $closure_providers = self::getClosureProviders($stmt_method, $method_aliases);
+            $provider_attributes = self::countProviderAttributes($stmt_method, $method_aliases);
             // PHPUnit ignores #[TestWith] next to any data provider
-            $test_with = self::countProviderAttributes($stmt_method, $method_aliases) === 0
+            if ($provider_attributes > 0) {
+                self::reportIgnoredTestWith($stmt_method, $method_aliases, $method_storage->location, $test_suppressions);
+            }
+            $test_with = $provider_attributes === 0
                 ? self::getTestWithDatasets($codebase, $stmt_method, $method_aliases, $method_storage)
                 : [];
             if ($providers === [] && $closure_providers === [] && $test_with === []) {
@@ -762,10 +767,7 @@ final class TestCaseHandler implements
             // and its subclasses may override the provider.
             if (
                 $empty_providers !== []
-                && \count($empty_providers) === \max(
-                    \count($providers),
-                    self::countProviderAttributes($stmt_method, $method_aliases),
-                )
+                && \count($empty_providers) === \max(\count($providers), $provider_attributes)
                 && !\in_array(true, \array_column($providers, 'skips_when_empty'), true)
                 && !$class_storage->abstract
             ) {
@@ -1896,6 +1898,30 @@ final class TestCaseHandler implements
         $return_type = $codebase->methods->getStorage(MethodIdentifier::wrap($target_id))->signature_return_type;
 
         return $return_type === null || !($return_type->isVoid() || $return_type->isNever());
+    }
+
+    /** @param array<array-key, string> $suppressions */
+    private static function reportIgnoredTestWith(
+        ClassMethod $method,
+        Aliases $aliases,
+        CodeLocation $location,
+        array $suppressions,
+    ): void {
+        foreach ($method->getAttrGroups() as $group) {
+            foreach ($group->attrs as $attribute) {
+                $name = match (Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases)) {
+                    TestWith::class => '#[TestWith]',
+                    TestWithJson::class => '#[TestWithJson]',
+                    default => null,
+                };
+                if ($name !== null) {
+                    IssueBuffer::accepts(new IgnoredTestWith(
+                        'PHPUnit ignores ' . $name . ' next to a data provider attribute',
+                        $location->setCommentLine($attribute->getStartLine()),
+                    ), $suppressions);
+                }
+            }
+        }
     }
 
     /**

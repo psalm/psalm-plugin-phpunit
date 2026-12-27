@@ -49,6 +49,7 @@ Layout:
   `createMockForIntersectionOfInterfaces()` and `createStubForIntersectionOfInterfaces()`.
 - `src/Hooks/DocblockMetadataHandler.php`, `src/Issue/IgnoredDocblockMetadata.php` and
   `src/DocblockSpecials.php`: PHPUnit ignores docblock metadata, so the plugin only reports it.
+- `src/Issue/IgnoredTestWith.php`: reported by `TestCaseHandler` for `#[TestWith]` datasets next to a data provider.
 - `src/PhpUnitVersion.php`: the behaviour that differs between the supported versions of PHPUnit.
 - `src/Hooks/ReflectionUseHandler.php`: the hooks that mark what PHPUnit reaches through reflection as used: the
   method `assertObjectEquals()` calls and the extensions of `phpunit.xml`. `TestCaseHandler` does it for the metadata
