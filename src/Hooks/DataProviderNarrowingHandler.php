@@ -8,6 +8,9 @@ use Psalm\Codebase;
 use Psalm\Internal\Analyzer\MethodAnalyzer;
 use Psalm\Internal\MethodIdentifier;
 use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
+use Psalm\PhpUnitPlugin\Dataset\ProviderType;
+use Psalm\PhpUnitPlugin\Dataset\TestWithDatasets;
+use Psalm\PhpUnitPlugin\PhpUnit\TestMethod;
 use Psalm\Plugin\EventHandler\BeforeStatementAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\BeforeStatementAnalysisEvent;
 use Psalm\Storage\ClassLikeStorage;
@@ -21,7 +24,8 @@ use Psalm\Type\Union;
 
 /**
  * Narrows the parameters of a test method to the types its data providers return, so that a provider returning
- * array{int, string} makes $a an int and $b a string instead of mixed.
+ * array{int, string} makes $a an int and $b a string instead of mixed. A test without providers takes the types of
+ * its #[TestWith] datasets.
  */
 final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInterface
 {
@@ -72,14 +76,21 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
             return null;
         }
 
-        /** @var list<array{string, string}> $providers */
+        /** @var list<array{class: string, method: string, ...}> $providers */
         $providers = $metadata['providers'];
 
-        $provided = self::providedTypes($codebase, $self, $providers, $storage->params, (bool) $metadata['depends']);
+        $datasets = $providers === [] ? TestWithDatasets::shapes($codebase, $storage) ?? [] : \array_map(
+            static fn(array $p) => self::datasetType($codebase, $p['class'] === '' ? $self : $p['class'], $p['method']),
+            $providers,
+        );
+        $provided = self::providedTypes($codebase, $datasets, $storage->params, (bool) $metadata['depends']);
         foreach ($storage->params as $offset => $param) {
             $var_id = '$' . $param->name;
             $old = $context->vars_in_scope[$var_id] ?? null;
             $type = $provided[$offset] ?? null;
+            if ($providers === [] && $old !== null && $type !== null) {
+                $type = TestWithDatasets::parameterType($codebase, $param, $old, $type);
+            }
             if ($old === null || $type === null || $type->isNever() || $param->by_ref || $old->hasTemplate()) {
                 continue;
             }
@@ -95,23 +106,21 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
     }
 
     /**
-     * The type every provider of the test passes to a required parameter, by parameter offset.
+     * The type every provider or #[TestWith] of the test passes to a required parameter, by parameter offset.
      *
-     * @param list<array{string, string}> $providers
+     * @param list<TArray|TKeyedArray|null> $datasets null for one of unknown shape
      * @param list<FunctionLikeParameter> $params
      * @return array<int, Union>
      */
     private static function providedTypes(
         Codebase $codebase,
-        string $self,
-        array $providers,
+        array $datasets,
         array $params,
         bool $has_dependencies,
     ): array {
         /** @var array<int, Union>|null $types */
         $types = null;
-        foreach ($providers as [$class, $method]) {
-            $dataset_type = self::datasetType($codebase, $class === '' ? $self : $class, $method);
+        foreach ($datasets as $dataset_type) {
             if ($dataset_type === null) {
                 return [];
             }
@@ -122,7 +131,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
                 continue;
             }
 
-            // a parameter is only narrowed when every provider proves what it receives
+            // a parameter is only narrowed when every dataset source proves what it receives
             foreach ($types as $offset => $type) {
                 if (isset($bound[$offset])) {
                     $types[$offset] = Type::combineUnionTypes($type, $bound[$offset], $codebase);
@@ -154,7 +163,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
         if (
             $own_id !== null
             && \strtolower((string) $own_id) === $method_id_lc
-            && self::isTestEntry($codebase, $class, $method, $own_name, $marked)
+            && TestMethod::isTest($codebase, $class, $method, $own_name, $marked)
         ) {
             return true;
         }
@@ -162,43 +171,13 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
         foreach ($class->declaring_method_ids as $name => $declaring_id) {
             if (
                 \strtolower((string) $declaring_id) === $method_id_lc
-                && self::isTestEntry($codebase, $class, $method, $name, $marked)
+                && TestMethod::isTest($codebase, $class, $method, $name, $marked)
             ) {
                 return true;
             }
         }
 
         return false;
-    }
-
-    /**
-     * @param lowercase-string $name
-     */
-    private static function isTestEntry(
-        Codebase $codebase,
-        ClassLikeStorage $class,
-        MethodStorage $method,
-        string $name,
-        bool $marked,
-    ): bool {
-        return ($marked || \str_starts_with(self::casedName($class, $method, $name), 'test'))
-            && TestCaseHandler::isPublicMethod($codebase, $class, $method, $name);
-    }
-
-    /**
-     * @param lowercase-string $name
-     *
-     * @psalm-mutation-free
-     */
-    private static function casedName(ClassLikeStorage $class, MethodStorage $method, string $name): string
-    {
-        foreach ($class->trait_alias_map_cased as $alias => $_) {
-            if (\strtolower($alias) === $name) {
-                return $alias;
-            }
-        }
-
-        return $method->cased_name ?? $name;
     }
 
     /**
@@ -221,7 +200,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
             return null;
         }
 
-        $return_type = TestCaseHandler::expandForMethod($codebase, $return_type, $class . '::' . $method, $class);
+        $return_type = ProviderType::expand($codebase, $return_type, $class . '::' . $method, $class);
         if ($return_type->hasTemplate()) {
             return null;
         }
@@ -241,8 +220,8 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
             return null;
         }
 
-        $datasets = TestCaseHandler::unionizeIterables($codebase, new Union($iterables))->type_params[1];
-        $dataset = \count($datasets->getAtomicTypes()) === 1 ? $datasets->getSingleAtomic() : null;
+        $datasets = ProviderType::unionizeIterables($codebase, new Union($iterables))->type_params[1];
+        $dataset = $datasets->isSingleAtomic() ? $datasets->getSingleAtomic() : null;
 
         return $dataset instanceof TArray || $dataset instanceof TKeyedArray ? $dataset : null;
     }
@@ -276,7 +255,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
         }
 
         // PHPUnit appends the return values of depended-upon tests, which cannot follow named arguments
-        if ($has_dependencies && TestCaseHandler::hasStringKeys($dataset, true)) {
+        if ($has_dependencies && DatasetBinding::hasStringKeys($dataset, true)) {
             return [];
         }
 

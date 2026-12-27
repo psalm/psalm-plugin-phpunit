@@ -1,6 +1,6 @@
 <?php
 
-// Stateful test case without @before or setUp produces PropertyNotSetInConstructor
+// Stateful test case without #[Before] or setUp produces PropertyNotSetInConstructor
 
 namespace Initializers\StatefulTestCaseWithoutBeforeSetUpProduces;
 

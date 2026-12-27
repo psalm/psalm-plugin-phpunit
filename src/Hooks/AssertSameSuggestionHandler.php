@@ -7,33 +7,28 @@ use function count;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ConstFetch;
-use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
-use PhpParser\Node\Name;
 use Psalm\CodeLocation;
 use Psalm\FileManipulation;
-use Psalm\IssueBuffer;
-use Psalm\Node\VirtualNode;
+use Psalm\PhpUnitPlugin\Fix\AssertCountFix;
+use Psalm\PhpUnitPlugin\Issue\FixableIssue;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
+use Psalm\PhpUnitPlugin\PhpUnit\AssertCall;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterMethodCallAnalysisEvent;
-use Psalm\Type\Atomic\TNamedObject;
-use Psalm\Type\Union;
 
 /**
  * Suggests the dedicated assertion for assertSame(null|true|false, ...) and assertSame(n, count(...)) in either
  * argument order, and assertSame() over assertEquals() when both arguments are of the same scalar type. Psalter
- * fixes the null, boolean and equals suggestions (see Plugin::getFixableIssues()), never the count ones.
+ * fixes them (see Plugin::getFixableIssues()), a count one only in the usual argument order.
  */
 final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterface
 {
-    private const ASSERT_CLASS_PREFIX = 'phpunit\\framework\\assert::';
-
     /** @var array<string, array{string, string}> lowercase method name => [name, negation infix] */
     private const SAME_METHODS = [
         'assertsame' => ['assertSame', ''],
@@ -52,14 +47,9 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
     #[\Override]
     public static function afterMethodCallAnalysis(AfterMethodCallAnalysisEvent $event): void
     {
-        $declaringMethodId = \strtolower($event->getDeclaringMethodId());
-        if (!\str_starts_with($declaringMethodId, self::ASSERT_CLASS_PREFIX)) {
-            return;
-        }
-
-        $method = \substr($declaringMethodId, \strlen(self::ASSERT_CLASS_PREFIX));
+        $method = AssertCall::name($event);
         $call = $event->getExpr();
-        if ($call->isFirstClassCallable()) {
+        if ($method === null || $call->isFirstClassCallable()) {
             return;
         }
 
@@ -71,13 +61,14 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         [$expected, $actual] = [$args[0]->value, $args[1]->value];
         // assertSame($flag, true), assertSame(count($items), 3): the literal goes first, the count() call last
         $swapped = self::literalName($expected) === null
-            && (self::literalName($actual) !== null || self::isCountCall($expected, $event));
+            && (self::literalName($actual) !== null || AssertCall::isCount($expected, $event));
         if ($swapped) {
             [$expected, $actual] = [$actual, $expected];
         }
         $literal = self::literalName($expected);
         $fixedName = null;
         $dropLiteral = null;
+        $countFix = null;
 
         // assertEquals(true, 1) passes while assertTrue(1) fails, so assertEquals() needs a bool actual
         if (
@@ -109,6 +100,10 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
                 $name,
                 $swapped ? 'count(...), ...' : '..., count(...)',
             );
+            $countName = 'assert' . $not . 'Count';
+            if (!$swapped && self::replacements($call, $countName, null, $event) !== []) {
+                $countFix = AssertCountFix::of($call, $actual, $countName, $event);
+            }
         } elseif (
             isset(self::EQUALS_METHODS[$method])
             && ($family = self::scalarFamily($expected, $event)) !== null
@@ -129,15 +124,11 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
 
         $source = $event->getStatementsSource();
         $issue = new $issueClass($message, new CodeLocation($source, $call));
-        $replacements = $fixedName === null ? [] : self::replacements($call, $fixedName, $dropLiteral, $event);
+        $replacements = $fixedName === null
+            ? ($countFix === null ? [] : [$countFix])
+            : self::replacements($call, $fixedName, $dropLiteral, $event);
 
-        if ($replacements !== [] && $event->getCodebase()->shouldFixIssue($issue, $source->getSuppressedIssues())) {
-            $event->setFileReplacements([...$event->getFileReplacements(), ...$replacements]);
-
-            return;
-        }
-
-        IssueBuffer::accepts($issue, $source->getSuppressedIssues(), $replacements !== []);
+        FixableIssue::report($event, $issue, $replacements, $source->getSuppressedIssues());
     }
 
     /**
@@ -169,7 +160,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
     ): bool {
         $expectedType = $event->getStatementsSource()->getNodeTypeProvider()->getType($expected);
 
-        return $expectedType !== null && $expectedType->isInt() && self::isCountCall($actual, $event);
+        return $expectedType !== null && $expectedType->isInt() && AssertCall::isCount($actual, $event);
     }
 
     /**
@@ -195,51 +186,6 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         };
     }
 
-    private static function isGlobalCount(Name $name, AfterMethodCallAnalysisEvent $event): bool
-    {
-        if ($name->hasAttribute('resolvedName')) {
-            return \strtolower((string) $name->getAttribute('resolvedName')) === 'count';
-        }
-
-        if (!$name->isUnqualified() || \strtolower($name->toString()) !== 'count') {
-            return false;
-        }
-
-        $namespaced = (string) $name->getAttribute('namespacedName', 'count');
-        if (\strtolower($namespaced) === 'count') {
-            return true;
-        }
-
-        try {
-            $event->getCodebase()->getFunctionStorageForSymbol(
-                $event->getStatementsSource()->getFilePath(),
-                $namespaced . '()',
-            );
-        } catch (\UnexpectedValueException) {
-            return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * A union receiver such as TestCase|Helper may reach Helper::assertSame(), which has no assertNull().
-     */
-    private static function onlyReachesAssert(MethodCall|StaticCall $call, AfterMethodCallAnalysisEvent $event): bool
-    {
-        if ($call instanceof StaticCall) {
-            return $call->class instanceof Name;
-        }
-
-        $receiver = $event->getStatementsSource()->getNodeTypeProvider()->getType($call->var);
-
-        return $receiver !== null
-            && $event->getCodebase()->isTypeContainedByType(
-                $receiver,
-                new Union([new TNamedObject('PHPUnit\\Framework\\Assert')]),
-            );
-    }
-
     /**
      * @return list<FileManipulation>
      */
@@ -250,12 +196,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         AfterMethodCallAnalysisEvent $event,
     ): array {
         $methodName = $call->name;
-        // Virtual calls are skipped: their positions may not be the call's own
-        if (
-            !$methodName instanceof Identifier
-            || $call instanceof VirtualNode
-            || !self::onlyReachesAssert($call, $event)
-        ) {
+        if (!$methodName instanceof Identifier || !AssertCall::isEditable($call, $event)) {
             return [];
         }
 
@@ -264,45 +205,4 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         return $dropLiteral === null ? [$rename] : [$rename, $dropLiteral];
     }
 
-    private static function isCountCall(Expr $expr, AfterMethodCallAnalysisEvent $event): bool
-    {
-        if ($expr instanceof FuncCall) {
-            return $expr->name instanceof Name
-                && self::isGlobalCount($expr->name, $event)
-                && !$expr->isFirstClassCallable()
-                && \count($expr->getArgs()) === 1
-                && !$expr->getArgs()[0]->unpack;
-        }
-
-        $isCountMethodCall = $expr instanceof MethodCall
-            && $expr->name instanceof Identifier
-            && \strtolower($expr->name->name) === 'count'
-            && !$expr->isFirstClassCallable()
-            && $expr->getArgs() === [];
-        if (!$isCountMethodCall) {
-            return false;
-        }
-
-        $codebase = $event->getCodebase();
-        $receiver = $event->getStatementsSource()->getNodeTypeProvider()->getType($expr->var);
-        if ($receiver === null) {
-            return false;
-        }
-
-        foreach ($receiver->getAtomicTypes() as $atomic) {
-            if (!$atomic instanceof TNamedObject) {
-                return false;
-            }
-
-            $isCountable = \strtolower($atomic->value) === 'countable'
-                || $codebase->classImplements($atomic->value, 'Countable')
-                || ($codebase->interfaceExists($atomic->value)
-                    && $codebase->interfaceExtends($atomic->value, 'Countable'));
-            if (!$isCountable) {
-                return false;
-            }
-        }
-
-        return true;
-    }
 }

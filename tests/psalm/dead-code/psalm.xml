@@ -3,7 +3,7 @@
     errorLevel="1"
     findUnusedCode="true"
     findUnusedPsalmSuppress="true"
-    autoloader="../phpunit/11.5.0.php"
+    autoloader="../phpunit/12.0.0.php"
     xmlns="https://getpsalm.org/schema/config"
 >
     <projectFiles>
@@ -13,6 +13,10 @@
     <plugins>
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
+
+    <stubs>
+        <file name="../phpunit/TestDoxFormatter.phpstub"/>
+    </stubs>
 
     <issueHandlers>
         <MissingClassConstType errorLevel="suppress"/>

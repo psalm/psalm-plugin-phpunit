@@ -1,10 +1,11 @@
 <?php
 
-// Non-public @dataProvider is reported
+// Non-public #[DataProvider] is reported
 
 namespace DataProviders\NonPublicDataProviderReported;
 
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes;
 
 final class MyTestCase extends TestCase
 {
@@ -12,12 +13,12 @@ final class MyTestCase extends TestCase
    * @return iterable<int,array<int,int>>
    * @psalm-pure
    */
-  protected static function provide() {
+  private static function provide() {
     yield [1];
   }
 
-  /**
-   * @dataProvider provide */ // error: InvalidDataProvider "Data provider method DataProviders\NonPublicDataProviderReported\MyTestCase::provide must be public"
+  // error: InvalidDataProvider "Data provider method DataProviders\NonPublicDataProviderReported\MyTestCase::provide must be public"
+  #[Attributes\DataProvider('provide')]
   public function testSomething(int $int): void {
     $this->assertSame(1, $int);
   }

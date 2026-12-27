@@ -1,10 +1,11 @@
 <?php
 
-// Non-static @dataProvider is reported
+// Non-static #[DataProvider] is reported
 
 namespace DataProviders\NonStaticDataProviderReported;
 
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes;
 
 final class MyTestCase extends TestCase
 {
@@ -16,8 +17,8 @@ final class MyTestCase extends TestCase
     yield [1];
   }
 
-  /**
-   * @dataProvider provide */ // error: InvalidDataProvider "Data provider method DataProviders\NonStaticDataProviderReported\MyTestCase::provide must be static"
+  // error: InvalidDataProvider "Data provider method DataProviders\NonStaticDataProviderReported\MyTestCase::provide must be static"
+  #[Attributes\DataProvider('provide')]
   public function testSomething(int $int): void {
     $this->assertSame(1, $int);
   }

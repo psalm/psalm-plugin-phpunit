@@ -18,6 +18,7 @@ final class MyTestCase extends TestCase {
 
   #[DataProvider('provide')]
   public function testSomething(int $a): void {
+    // error: UnspecificEmptyAssertion "Use assertNotSame(0, ...) instead of assertNotEmpty()"
     $this->assertNotEmpty($a);
   }
 }

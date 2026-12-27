@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require __DIR__ . '/../phpunit/11.5.0.php';
+require __DIR__ . '/../phpunit/12.0.0.php';
 
 // The classes of autoloaded/ are not in <projectFiles>: Psalm finds them as it finds the classes of a file it was
 // not asked to analyse.

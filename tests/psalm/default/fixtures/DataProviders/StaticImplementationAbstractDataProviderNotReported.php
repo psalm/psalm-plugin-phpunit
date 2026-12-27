@@ -1,6 +1,6 @@
 <?php
 
-// Static implementation of an abstract @dataProvider is not reported
+// Static implementation of an abstract data provider is not reported
 
 namespace DataProviders\StaticImplementationAbstractDataProviderNotReported;
 
@@ -13,9 +13,7 @@ abstract class BaseTestCase extends TestCase {
    */
   abstract public static function provide();
 
-  /**
-   * @dataProvider provide
-   */
+  #[\PHPUnit\Framework\Attributes\DataProvider('provide')]
   public function testSomething(int $int): void {
     $this->assertSame(1, $int);
   }

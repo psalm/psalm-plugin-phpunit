@@ -17,6 +17,10 @@ final class MyTestCase extends TestCase {
   public function testMocked(): void {
     $mailer = $this->createMock(Mailer::class);
     $mailer->method('sendInvoice')->willReturn(true);
+    $this->createPartialMock(Mailer::class, ['sendInvoice']);
+    $this->getMockBuilder(Mailer::class)->onlyMethods(['sendInvoice']);
+    $this->createConfiguredMock(Mailer::class, ['sendInvoice' => true]);
+    self::createConfiguredStub(Mailer::class, ['sendInvoice' => true]);
     $this->assertSame(1, 1);
   }
 }

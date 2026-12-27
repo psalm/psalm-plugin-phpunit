@@ -14,6 +14,10 @@
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
 
+    <stubs>
+        <file name="../phpunit/DataProviderFlags.phpstub"/>
+    </stubs>
+
     <issueHandlers>
         <MissingClassConstType errorLevel="suppress"/>
         <DeprecatedMethod errorLevel="suppress"/>

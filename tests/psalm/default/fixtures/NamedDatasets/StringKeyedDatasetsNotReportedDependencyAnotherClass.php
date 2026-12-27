@@ -1,6 +1,6 @@
 <?php
 
-// String-keyed datasets are not reported when the dependency is in another class on PHPUnit 11
+// String-keyed datasets are not reported when the dependency is in another class on PHPUnit 12.0
 
 namespace NamedDatasets\StringKeyedDatasetsNotReportedDependencyAnotherClass;
 

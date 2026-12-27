@@ -17,9 +17,7 @@ final class SomeTest extends TestCase {
     return ['some data' => ['data' => ['foo' => 'bar', 'bar' => 'foo']]];
   }
 
-  /**
-   * @dataProvider getData
-   */
+  #[\PHPUnit\Framework\Attributes\DataProvider('getData')]
   public function testSomething(array $data): void {
     foreach ($data as $key => $value) {
       $this->assertNotEmpty($key . $value);

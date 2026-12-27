@@ -1,10 +1,13 @@
 <?php
 
-// @depends values are not required from the @dataProvider
+// #[Depends] values are not required from the #[DataProvider]
 
 namespace Dependencies\DependsValuesNotRequiredDataProvider;
 
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\DependsExternalUsingDeepClone;
 
 final class MyTestCase extends TestCase {
   public function testOne(): string {
@@ -12,12 +15,16 @@ final class MyTestCase extends TestCase {
     return 'bar';
   }
 
-  /**
-   * @dataProvider provide
-   * @depends testOne
-   */
-  public function testSecond(string $foo, string $bar): void {
-    $this->assertSame($foo, $bar);
+  public function testTwo(): int {
+    $this->assertTrue(true);
+    return 1;
+  }
+
+  #[DataProvider('provide')]
+  #[Depends('testOne')]
+  #[DependsExternalUsingDeepClone(MyTestCase::class, 'testTwo')]
+  public function testSecond(string $foo, string $bar, int $baz): void {
+    $this->assertSame($foo, $bar . $baz);
   }
 
   /**

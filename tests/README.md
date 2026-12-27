@@ -10,7 +10,7 @@ composer test:psalm                                                          # e
 composer test:psalm -- tests/psalm/default                                   # one suite
 composer test:psalm -- tests/psalm/default/fixtures/MockMethod               # one area
 composer test:psalm -- tests/psalm/default/fixtures/MockMethod/<Fixture>.php # one fixture
-composer test:phpunit                                                        # Psalter and tests/phpt
+composer test:phpunit                                                        # Psalter, the plugin options and tests/phpt
 ```
 
 ## Writing a fixture
@@ -68,25 +68,29 @@ A suite is one `psalm.xml` and one Psalm run. Put the fixture in the suite that 
 
 | Suite | For |
 |---|---|
-| `default` | PHPUnit 11.5.0, no dead code detection |
+| `default` | PHPUnit 12.0.0, no dead code detection |
 | `dead-code` | the same with dead code detection |
-| `phpunit-12.5.40`, `phpunit-12.5.40-dead-code` | PHPUnit 12, which ignores docblock metadata |
-| `phpunit-13.4.2` | PHPUnit 13 and `#[DataProviderClosure]` |
-| `phpunit-12.5.39`, `phpunit-13.4.3` | the other side of a change in a PHPUnit patch release |
+| `phpunit-12.5.39` | behaviour since PHPUnit 12.2, such as the warning about surplus values, and `validateArgumentCount` |
+| `phpunit-12.5.40`, `phpunit-12.5.40-dead-code` | PHPUnit 12 after its change in collecting dependency values |
+| `phpunit-13.4.2` | PHPUnit 13, `#[DataProviderClosure]` and `skipWhenEmpty` |
+| `phpunit-13.4.3` | PHPUnit 13 after its change in collecting dependency values |
 | `installed-phpunit` | the PHPUnit version that is installed, and Prophecy |
 | `throws` | `checkForThrowsDocblock` |
 | `error-level-2` | `errorLevel="2"` |
+| `override-attribute-option` | `ensureOverrideAttributeOnFixtureMethods` is `false` |
 | `test-suites` | code in and outside the test suites of `phpunit.xml` |
 | `internal` | test code is internal: keep test code in the `Tests` namespace, since the message names each one |
 | `api` | `markAllNonInternalCodeAsApi`, with dead code detection |
 
-- The version is a fake `PHPUnit\Runner\Version` in `tests/psalm/phpunit/`, loaded by the `autoloader` of the suite.
+- The version is a fake `PHPUnit\Runner\Version` in `tests/psalm/phpunit/`, loaded by the `autoloader` of the suite. The
+  stubs next to it declare attributes that an older installed PHPUnit lacks: list them under `<stubs>` of the suite.
 - To suppress an issue in the config for one fixture, list the file under `<issueHandlers>`.
 - A class in `default/autoloaded/` is found by the autoloader but not analysed, as when Psalm runs on a single file.
 - Unused code is only checked in a run of the whole suite: add `--whole-suite` to run one fixture of `dead-code` or `api`.
 
 ## Other tests
 
+- `tests/PluginTest.php`: the options of the plugin and the files it reads.
 - `tests/phpt/`: issues on several tags of one docblock, or on a tag with text below it, where no marker fits.
   `PhptTest` compares the type, line and message of every issue.
 - `tests/psalter/`: Psalter turns `<Fixture>.php` into `<Fixture>.fixed.php`. The issues to fix are listed in `PsalterTest`.

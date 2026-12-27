@@ -1,6 +1,6 @@
 <?php
 
-// Multiple valid iterable @dataProvider are allowed, and all are used
+// Multiple valid iterable #[DataProvider] are allowed, and all are used
 
 namespace DataProviders\MultipleValidIterableDataProviderAllowedAllUsed;
 
@@ -25,10 +25,8 @@ final class MyTestCase extends TestCase
     yield [1];
   }
 
-  /**
-   * @dataProvider provider1
-   * @dataProvider provider2
-   */
+  #[\PHPUnit\Framework\Attributes\DataProvider('provider1')]
+  #[\PHPUnit\Framework\Attributes\DataProvider('provider2')]
   public function testSomething(int $int): void {
     $this->assertSame(1, $int);
   }

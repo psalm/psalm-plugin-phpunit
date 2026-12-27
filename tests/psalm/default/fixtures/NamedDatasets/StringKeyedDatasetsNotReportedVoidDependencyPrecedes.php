@@ -1,6 +1,6 @@
 <?php
 
-// String-keyed datasets are not reported when a void dependency precedes a value dependency on PHPUnit 11
+// String-keyed datasets are not reported when a void dependency precedes a value dependency on PHPUnit 12.0
 
 namespace NamedDatasets\StringKeyedDatasetsNotReportedVoidDependencyPrecedes;
 

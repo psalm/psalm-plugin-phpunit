@@ -25,9 +25,7 @@ final class Payload {
 }
 
 final class MyTestCase extends TestCase {
-  /**
-   * @dataProvider Payload::provide
-   */
+  #[\PHPUnit\Framework\Attributes\DataProviderExternal(Payload::class, 'provide')]
   public function testSomething(mixed $payload): void {
     $this->assertTrue(true);
     assertType('Payload', $payload);

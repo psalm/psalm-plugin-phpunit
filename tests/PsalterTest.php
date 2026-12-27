@@ -14,11 +14,13 @@ use PHPUnit\Framework\TestCase;
 final class PsalterTest extends TestCase
 {
     private const SUPPRESSED = '<PluginIssue name="UnspecificEqualsAssertion" errorLevel="suppress"/>';
+    private const OPTION_OFF = '<ensureOverrideAttributeOnFixtureMethods value="false"/>';
 
     /** @var array<string, array{directory: string, process: resource, output: resource, exit: int|null}> */
     private static array $runs = [];
 
-    /** @return iterable<string, array{0: string, 1: string, 2?: int, 3?: string}> fixture, issues, error level, issue handlers */
+    /** @return iterable<string, array{0: string, 1: string, 2?: int, 3?: string, 4?: string}> fixture, issues, error level,
+     *     issue handlers, plugin options */
     public static function fixtures(): iterable
     {
         foreach ([
@@ -34,6 +36,19 @@ final class PsalterTest extends TestCase
             ['PsalterKeepsAssertionsReceiverMayNotTestCase', 'UnspecificNullAssertion'],
             ['PsalterKeepsStaticAssertionsClassStringMayNotTestCase', 'UnspecificNullAssertion'],
             ['PsalterFixesAssertionsTemplatedTestCaseReceiver', 'UnspecificNullAssertion'],
+            ['PsalterReplacesCountComparisonsAssertCount', 'UnspecificCountAssertion'],
+            ['PsalterKeepsCountComparisonsOtherThanUsualOnes', 'UnspecificCountAssertion'],
+            ['PsalterFixesAssertEmptyAssertNotEmpty', 'UnspecificEmptyAssertion'],
+            ['PsalterFixesOnlyPlainEmptyAssertions', 'UnspecificEmptyAssertion'],
+            ['PsalterKeepsAssertionsWhoseMethodNameDynamic', 'UnspecificEmptyAssertion,UnspecificNullAssertion'],
+            ['PsalterMakesDataProvidersPublicStatic', 'InvalidDataProvider'],
+            ['PsalterFixesDataProvidersParentAnotherClassTheirOwnFile', 'InvalidDataProvider'],
+            ['PsalterFixesDataProvidersParentAnotherClassTheirOwnFileShared', 'InvalidDataProvider'],
+            ['PsalterKeepsDataProvidersMayNeedInstance', 'InvalidDataProvider'],
+            ['PsalterKeepsDataProvidersOtherDeclarationsPHPUnitDepend', 'InvalidDataProvider'],
+            ['PsalterAddsOverrideAttributeOnlyFixtureMethodsWithout', 'MissingOverrideAttribute', 1, '', self::OPTION_OFF],
+            ['PsalterAddsParentCallLastTearDownMethodsFirstOthers', 'MissingParentCall'],
+            ['PsalterKeepsFixtureMethodsWhoseParentCallMaySkippedRun', 'MissingParentCall'],
         ] as $case) {
             yield $case[0] => $case;
         }
@@ -43,14 +58,14 @@ final class PsalterTest extends TestCase
     {
         $groups = [];
         foreach (self::fixtures() as $case) {
-            $groups[self::group($case[1], $case[2] ?? 1, $case[3] ?? '')][] = $case;
+            $groups[self::group($case[1], $case[2] ?? 1, $case[3] ?? '', $case[4] ?? '')][] = $case;
         }
 
         foreach ($groups as $group => $cases) {
-            [, $issues, $level, $handlers] = $cases[0] + [2 => 1, 3 => ''];
+            [, $issues, $level, $handlers, $options] = $cases[0] + [2 => 1, 3 => '', 4 => ''];
             $directory = \sys_get_temp_dir() . '/psalter-' . \bin2hex(\random_bytes(5));
             \mkdir($directory);
-            \file_put_contents($directory . '/psalm.xml', self::config($level, $handlers));
+            \file_put_contents($directory . '/psalm.xml', self::config($level, $handlers, $options));
             foreach ($cases as [$fixture]) {
                 \copy(self::path($fixture), $directory . '/' . $fixture . '.php');
             }
@@ -82,9 +97,14 @@ final class PsalterTest extends TestCase
     }
 
     #[DataProvider('fixtures')]
-    public function testPsalterFixes(string $fixture, string $issues, int $level = 1, string $handlers = ''): void
-    {
-        $group = self::group($issues, $level, $handlers);
+    public function testPsalterFixes(
+        string $fixture,
+        string $issues,
+        int $level = 1,
+        string $handlers = '',
+        string $options = '',
+    ): void {
+        $group = self::group($issues, $level, $handlers, $options);
         self::$runs[$group]['exit'] ??= \proc_close(self::$runs[$group]['process']);
         $run = self::$runs[$group];
 
@@ -110,14 +130,14 @@ final class PsalterTest extends TestCase
         return $code;
     }
 
-    private static function group(string $issues, int $level, string $handlers): string
+    private static function group(string $issues, int $level, string $handlers, string $options): string
     {
-        return $issues . "\0" . $level . "\0" . $handlers;
+        return \implode("\0", [$issues, $level, $handlers, $options]);
     }
 
-    private static function config(int $level, string $handlers): string
+    private static function config(int $level, string $handlers, string $options): string
     {
-        $autoloader = __DIR__ . '/psalm/phpunit/11.5.0.php';
+        $autoloader = __DIR__ . '/psalm/phpunit/12.0.0.php';
 
         return <<<XML
             <?xml version="1.0"?>
@@ -126,7 +146,7 @@ final class PsalterTest extends TestCase
                 <directory name="."/>
               </projectFiles>
               <plugins>
-                <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
+                <pluginClass class="Psalm\PhpUnitPlugin\Plugin">{$options}</pluginClass>
               </plugins>
               <issueHandlers>
                 <MissingClassConstType errorLevel="suppress"/>

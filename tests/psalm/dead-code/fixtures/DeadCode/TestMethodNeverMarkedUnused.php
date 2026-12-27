@@ -13,13 +13,6 @@ final class MyTestCase extends TestCase
     $this->assertSame(1, $int);
   }
 
-  /**
-   * @test
-   */
-  public function somethingElse(int $int): void {
-    $this->assertSame(1, $int);
-  }
-
   #[Attributes\Test]
   public function somethingElseWithAttribute(int $int): void {
     $this->assertSame(1, $int);

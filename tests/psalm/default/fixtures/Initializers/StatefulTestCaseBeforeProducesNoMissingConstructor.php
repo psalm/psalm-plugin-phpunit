@@ -1,6 +1,6 @@
 <?php
 
-// Stateful test case with @before produces no MissingConstructor
+// Stateful test case with #[Before] produces no MissingConstructor
 
 namespace Initializers\StatefulTestCaseBeforeProducesNoMissingConstructor;
 
@@ -17,7 +17,7 @@ final class MyTestCase extends TestCase
   /** @var I&\PHPUnit\Framework\MockObject\Stub */
   private $i;
 
-  /** @before */
+  #[\PHPUnit\Framework\Attributes\Before]
   public function myInit(): void {
     $this->i = $this->createStub(I::class);
   }

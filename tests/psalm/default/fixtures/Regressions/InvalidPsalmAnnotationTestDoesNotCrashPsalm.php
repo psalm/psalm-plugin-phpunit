@@ -8,10 +8,10 @@ use PHPUnit\Framework\TestCase;
 
 final class MyTestCase extends TestCase {
   /**
-   * @test
    * @psalm-force-push-master
    * @return void
    * @psalm-capabilities read-props
    */
-  public function doThings() {} // error: InvalidDocblock "Unrecognised annotation @psalm-force-push-master"
+  #[\PHPUnit\Framework\Attributes\Test] // error: InvalidDocblock "Unrecognised annotation @psalm-force-push-master"
+  public function doThings() {}
 }

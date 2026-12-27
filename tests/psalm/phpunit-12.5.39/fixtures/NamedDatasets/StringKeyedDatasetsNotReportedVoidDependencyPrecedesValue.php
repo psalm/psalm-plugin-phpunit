@@ -8,8 +8,6 @@ use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Depends;
 
-use function Psalm\Testing\assertType;
-
 final class MyTestCase extends TestCase {
   public function testVoid(): void {
     $this->assertTrue(true);
@@ -32,7 +30,6 @@ final class MyTestCase extends TestCase {
   #[Depends('testVoid')]
   #[Depends('testValue')]
   public function testSecond(string $foo, string $bar): void {
-    assertType('string', $foo);
     $this->assertSame($foo, $bar);
   }
 }

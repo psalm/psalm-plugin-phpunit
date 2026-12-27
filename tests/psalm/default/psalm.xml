@@ -32,5 +32,10 @@
                 <file name="fixtures/Assertions/AssertEqualsSuggestionCanSuppressedConfig.php"/>
             </errorLevel>
         </PluginIssue>
+        <PluginIssue name="UnspecificEmptyAssertion">
+            <errorLevel type="suppress">
+                <file name="fixtures/Assertions/UnspecificEmptyAssertionCanSuppressedConfig.php"/>
+            </errorLevel>
+        </PluginIssue>
     </issueHandlers>
 </psalm>

@@ -4,7 +4,7 @@
     findUnusedCode="false"
     findUnusedPsalmSuppress="true"
     checkForThrowsDocblock="true"
-    autoloader="../phpunit/11.5.0.php"
+    autoloader="../phpunit/12.0.0.php"
     xmlns="https://getpsalm.org/schema/config"
 >
     <projectFiles>

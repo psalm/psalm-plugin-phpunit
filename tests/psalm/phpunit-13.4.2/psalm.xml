@@ -16,6 +16,7 @@
 
     <stubs>
         <file name="../phpunit/DataProviderClosure.phpstub"/>
+        <file name="../phpunit/DataProviderFlags.phpstub"/>
     </stubs>
 
     <issueHandlers>

@@ -13,15 +13,11 @@ final class Subject {
 }
 
 /**
- * @psalm-suppress UndefinedClass
- * @covers \CoversTargets\CoversTargetsCanSuppressed\Typo
+ * @psalm-suppress UndefinedMethod
  */
+#[CoversMethod(Subject::class, 'nope')]
 final class MyTestCase extends TestCase {
-  /**
-   * @psalm-suppress UndefinedMethod
-   * @covers \CoversTargets\CoversTargetsCanSuppressed\Subject::nope
-   * @psalm-capabilities read-props
-   */
+  /** @psalm-capabilities read-props */
   public function testSomething(): void {}
 }
 

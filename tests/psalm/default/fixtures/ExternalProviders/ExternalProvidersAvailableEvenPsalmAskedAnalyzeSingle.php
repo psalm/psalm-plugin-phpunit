@@ -8,8 +8,8 @@ use PHPUnit\Framework\TestCase;
 
 final class MyTestCase extends TestCase {
   /**
-   * @dataProvider External::provide
    * @psalm-capabilities read-props
    */
+  #[\PHPUnit\Framework\Attributes\DataProviderExternal(External::class, 'provide')]
   public function testSomething(int $_p): void {}
 }

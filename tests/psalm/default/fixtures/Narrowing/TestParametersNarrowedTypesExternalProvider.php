@@ -21,14 +21,6 @@ final class External {
 }
 
 final class MyTestCase extends TestCase {
-  /**
-   * @dataProvider External::provide
-   */
-  public function testSomething(mixed $name): void {
-    $this->assertTrue(true);
-    assertType('string', $name);
-  }
-
   #[Attributes\DataProviderExternal(External::class, 'provide')]
   public function testAttribute(mixed $name): void {
     $this->assertTrue(true);

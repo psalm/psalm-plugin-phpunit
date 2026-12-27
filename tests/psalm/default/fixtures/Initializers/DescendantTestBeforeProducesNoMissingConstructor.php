@@ -1,10 +1,11 @@
 <?php
 
-// Descendant of a test that has @before produces no MissingConstructor
+// Descendant of a test that has #[Before] produces no MissingConstructor
 
 namespace Initializers\DescendantTestBeforeProducesNoMissingConstructor;
 
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes;
 
 /** @psalm-mutable */
 interface I {
@@ -16,7 +17,7 @@ class BaseTestCase extends TestCase {
   /** @var I&\PHPUnit\Framework\MockObject\Stub */
   protected $i;
 
-  /** @before */
+  #[Attributes\Before]
   public function myInit(): void {
     $this->i = $this->createStub(I::class);
   }

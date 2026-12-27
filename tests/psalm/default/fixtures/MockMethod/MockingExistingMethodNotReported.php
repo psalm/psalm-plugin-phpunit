@@ -63,11 +63,11 @@ final class MyTestCase extends TestCase {
     $mailer->method('SEND')->willReturn(true);
 
     $child = $this->createMock(Child::class);
-    $child->method('fromBase')->willReturn(null);
+    $child->method('fromBase');
     $child->method('log')->willReturn(1);
-    $child->method('hidden')->willReturn(null);
-    $child->method('finalMethod')->willReturn(null);
-    $child->method('make')->willReturn(null);
+    $child->method('hidden');
+    $child->method('finalMethod');
+    $child->method('make');
     $child->method('magic')->willReturn(1);
 
     $this->createStub(Magic::class)->method('magicInterface')->willReturn(1);

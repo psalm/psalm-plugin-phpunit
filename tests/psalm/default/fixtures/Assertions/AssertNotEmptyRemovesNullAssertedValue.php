@@ -17,6 +17,7 @@ final class MyTestCase extends TestCase {
 
   public function testFinds(): void {
     $customer = $this->find();
+    // error: UnspecificEmptyAssertion "Use assertNotNull() instead of assertNotEmpty()"
     $this->assertNotEmpty($customer);
     $this->assertSame('Ada', $customer->name);
   }

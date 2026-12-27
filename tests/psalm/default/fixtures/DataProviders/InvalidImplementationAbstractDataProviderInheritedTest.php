@@ -1,6 +1,6 @@
 <?php
 
-// Invalid implementation of an abstract data provider of an inherited @test method is reported
+// Invalid implementation of an abstract data provider of an inherited #[Test] method is reported
 
 namespace DataProviders\InvalidImplementationAbstractDataProviderInheritedTest;
 
@@ -13,10 +13,8 @@ abstract class BaseTestCase extends TestCase {
    */
   abstract public function provide();
 
-  /**
-   * @test
-   * @dataProvider provide
-   */
+  #[\PHPUnit\Framework\Attributes\Test]
+  #[\PHPUnit\Framework\Attributes\DataProvider('provide')]
   public function check(int $int): void {
     $this->assertSame(1, $int);
   }

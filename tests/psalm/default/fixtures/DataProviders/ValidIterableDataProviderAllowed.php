@@ -1,10 +1,11 @@
 <?php
 
-// Valid iterable data provider is allowed
+// Valid iterable #[DataProvider] is allowed
 
 namespace DataProviders\ValidIterableDataProviderAllowed;
 
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes;
 
 final class MyTestCase extends TestCase
 {
@@ -16,9 +17,7 @@ final class MyTestCase extends TestCase
     yield [1];
   }
 
-  /**
-   * @dataProvider provide
-   */
+  #[Attributes\DataProvider('provide')]
   public function testSomething(int $int): void {
     $this->assertSame(1, $int);
   }

@@ -1,6 +1,6 @@
 <?php
 
-// A mixed-case @before method produces no MissingConstructor
+// A mixed-case #[Before] method produces no MissingConstructor
 
 namespace Initializers\MixedCaseBeforeMethodProducesNoMissingConstructor;
 
@@ -10,7 +10,7 @@ final class MyTestCase extends TestCase
 {
   private int $cents;
 
-  /** @before */
+  #[\PHPUnit\Framework\Attributes\Before]
   public function InitCents(): void {
     $this->cents = 100;
   }

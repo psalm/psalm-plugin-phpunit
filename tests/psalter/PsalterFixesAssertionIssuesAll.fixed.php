@@ -13,6 +13,6 @@ final class MyTestCase extends TestCase {
     $this->assertNull($value);
     $this->assertTrue($flag);
     $this->assertSame(1, $int);
-    $this->assertSame(2, count($items));
+    $this->assertCount(2, $items);
   }
 }
