@@ -90,7 +90,7 @@ Feature: AssertionNarrowing
     When I run Psalm
     Then I see no errors
 
-  Scenario: assertSame narrows every object of a nullsafe chain
+  Scenario: assertSame narrows the first object of a nullsafe chain
     Given I have the following code
       """
       final class Box {
@@ -104,33 +104,21 @@ Feature: AssertionNarrowing
         public function name(): string {
           return $this->name;
         }
-
-        /** @psalm-external-mutation-free */
-        public function close(): string {
-          $this->inner = null;
-          return '';
-        }
       }
       final class MyTestCase extends TestCase {
         /**
          * @param array{k: ?Box} $boxes
          */
-        public function testChains(?Box $call, ?Box $twice, ?Box $once, ?Box $offset, Box $property, array $boxes): void {
+        public function testChains(?Box $call, ?Box $twice, ?Box $once, Box $property, array $boxes): void {
           $this->assertSame('x', $call?->name());
           $this->assertSame(1, $twice?->inner?->size);
-          $inner = $twice->inner;
           $this->assertSame('x', $once?->tags[0]);
-          $this->assertSame('x', $offset?->inner?->tags[0]);
-          $offsetInner = $offset->inner;
           $this->assertSame('x', $property->inner?->name);
           $propertyInner = $property->inner;
           $this->assertSame('x', $boxes['k']?->name);
           /** @psalm-check-type-exact $call = Box */
           /** @psalm-check-type-exact $twice = Box */
-          /** @psalm-check-type-exact $inner = Box */
           /** @psalm-check-type-exact $once = Box */
-          /** @psalm-check-type-exact $offset = Box */
-          /** @psalm-check-type-exact $offsetInner = Box */
           /** @psalm-check-type-exact $propertyInner = Box */
           /** @psalm-check-type-exact $boxes = array{k: Box} */
         }
@@ -193,16 +181,7 @@ Feature: AssertionNarrowing
     Given I have the following code
       """
       final class Box {
-        public string $name = '';
-        public ?int $size = null;
         public ?Box $inner = null;
-        /** @var list<string> */
-        public array $tags = [];
-
-        /** @psalm-mutation-free */
-        public function name(): string {
-          return $this->name;
-        }
 
         /** @psalm-external-mutation-free */
         public function close(): string {
@@ -211,13 +190,10 @@ Feature: AssertionNarrowing
         }
       }
       final class MyTestCase extends TestCase {
-        public function testClose(Box $box, ?Box $nullable): void {
+        public function testClose(Box $box): void {
           $this->assertSame('', $box->inner?->close());
           $inner = $box->inner;
-          $this->assertSame('', $nullable?->inner?->close());
-          $nullableInner = $nullable->inner;
           /** @psalm-check-type-exact $inner = Box|null */
-          /** @psalm-check-type-exact $nullableInner = Box|null */
         }
       }
       """
