@@ -8,9 +8,9 @@ use PhpParser\Node\Name;
 use Psalm\Codebase;
 use Psalm\IssueBuffer;
 use Psalm\PhpUnitPlugin\Fix\ParentCallFix;
-use Psalm\PhpUnitPlugin\FixtureMethods;
 use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
-use Psalm\PhpUnitPlugin\Suppressions;
+use Psalm\PhpUnitPlugin\Issue\Suppressions;
+use Psalm\PhpUnitPlugin\PhpUnit\FixtureMethods;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
 

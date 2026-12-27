@@ -9,7 +9,7 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
 use Psalm\FileManipulation;
-use Psalm\PhpUnitPlugin\FixtureMethods;
+use Psalm\PhpUnitPlugin\PhpUnit\FixtureMethods;
 
 /**
  * Adds the call of the parent to a fixture method: last in the tear down methods, first in the others.
