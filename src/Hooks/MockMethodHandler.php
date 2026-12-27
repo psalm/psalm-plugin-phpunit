@@ -2,28 +2,41 @@
 
 namespace Psalm\PhpUnitPlugin\Hooks;
 
-use Iterator;
+use PhpParser\Node\Arg;
+use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
+use Psalm\Issue\InvalidArgument;
 use Psalm\Issue\UndefinedMethod;
 use Psalm\IssueBuffer;
+use Psalm\NodeTypeProvider;
+use Psalm\PhpUnitPlugin\PhpUnit\MockedReturnType;
 use Psalm\Plugin\EventHandler\AfterExpressionAnalysisInterface;
+use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterExpressionAnalysisEvent;
+use Psalm\Plugin\EventHandler\Event\AfterMethodCallAnalysisEvent;
+use Psalm\StatementsSource;
 use Psalm\Type\Atomic;
+use Psalm\Type\Atomic\TLiteralClassString;
 use Psalm\Type\Atomic\TNamedObject;
 use Psalm\Type\Union;
 use Traversable;
 
 /**
- * Reports ->method('name') on a test double when the doubled class has no such method:
- * PHPUnit throws MethodCannotBeConfiguredException for it at runtime.
+ * Reports method names that the doubled class doesn't have, and willReturn() values that the method's native
+ * return type rejects: PHPUnit throws for both at runtime.
  *
- * Methods declared with @method and methods served by __call() are accepted, as there is no way
- * to tell them apart from real ones in a type (the same trade-off phpstan-phpunit makes).
+ * For ->method('name'), methods declared with @method and methods served by __call() are accepted, as there is
+ * no way to tell them apart from real ones in a type (the same trade-off phpstan-phpunit makes). The names given
+ * to createPartialMock(), onlyMethods() and the createConfigured*() factories are checked against a class that is
+ * named literally, so only real methods count there.
  */
-final class MockMethodHandler implements AfterExpressionAnalysisInterface
+final class MockMethodHandler implements AfterExpressionAnalysisInterface, AfterMethodCallAnalysisInterface
 {
     private const DOUBLE_CLASSES = [
         'phpunit\\framework\\mockobject\\mockobject',
@@ -38,33 +51,38 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface
         'phpunit\\framework\\mockobject\\invocationstubber',
     ];
 
+    private const MOCK_BUILDERS = ['phpunit\\framework\\mockobject\\mockbuilder'];
+
+    /** The factories taking method names: whether these are the keys of a configuration */
+    private const FACTORIES = [
+        'phpunit\\framework\\testcase::createpartialmock' => false,
+        'phpunit\\framework\\testcase::createconfiguredmock' => true,
+        'phpunit\\framework\\testcase::createconfiguredstub' => true,
+    ];
+
+    /** onlyMethods() of the first PHPUnit 12 releases, then of later ones and of 13 */
+    private const ONLY_METHODS = [
+        'phpunit\\framework\\mockobject\\mockbuilder::onlymethods',
+        'phpunit\\framework\\mockobject\\testdoublebuilder::onlymethods',
+    ];
+
     #[\Override]
     public static function afterExpressionAnalysis(AfterExpressionAnalysisEvent $event): ?bool
     {
         $call = $event->getExpr();
-        if (!$call instanceof MethodCall || !self::isNamed($call, 'method') || $call->isFirstClassCallable()) {
+        if (!$call instanceof MethodCall || !self::isNamed($call, 'method')) {
             return null;
         }
 
-        $args = $call->getArgs();
-        if (\count($args) !== 1 || $args[0]->unpack || $args[0]->name !== null) {
+        $args = self::positionalArgs($call);
+        if (\count($args) !== 1) {
             return null;
         }
 
         $source = $event->getStatementsSource();
         $typeProvider = $source->getNodeTypeProvider();
 
-        // PHPUnit's expects() returns an InvocationMocker that no longer knows the doubled class
-        $double = $call->var;
-        if (
-            $double instanceof MethodCall
-            && self::isNamed($double, 'expects')
-            && self::isExpectationBuilder($typeProvider->getType($double))
-        ) {
-            $double = $double->var;
-        }
-
-        $doubleType = $typeProvider->getType($double);
+        $doubleType = $typeProvider->getType(self::configuredDouble($call, $typeProvider));
         $argType = $typeProvider->getType($args[0]->value);
         if ($doubleType === null || $argType === null || !$argType->allStringLiterals()) {
             return null;
@@ -73,64 +91,308 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface
         $codebase = $event->getCodebase();
         // any member of a union can be the runtime object, so each one has to define the method
         foreach ($doubleType->getAtomicTypes() as $doubleAtomic) {
-            $mockedClasses = self::mockedClasses($doubleAtomic);
+            $mockedClasses = self::configurableClasses($codebase, $doubleAtomic);
             if ($mockedClasses === []) {
                 continue;
-            }
-
-            foreach ($mockedClasses as $mockedClass) {
-                // a doubled class with its own method() is not configured through PHPUnit's method()
-                if (
-                    !$codebase->classOrInterfaceExists($mockedClass)
-                    || $codebase->methodExists($mockedClass . '::method')
-                ) {
-                    continue 2;
-                }
-            }
-
-            // PHPUnit adds Iterator's methods to a double of Traversable and of an interface that extends only it
-            $lookupClasses = $mockedClasses;
-            foreach ($mockedClasses as $mockedClass) {
-                if (self::getsIteratorMethods($codebase, $mockedClass)) {
-                    $lookupClasses[] = \Iterator::class;
-                }
             }
 
             foreach ($argType->getLiteralStrings() as $literal) {
                 $methodName = $literal->value;
 
                 // PHPUnit configures property hooks as '$name::get' and '$name::set', which Psalm cannot look up
-                if (\str_starts_with($methodName, '$')) {
-                    continue;
+                if (
+                    !\str_starts_with($methodName, '$')
+                    && !self::definesMethod($codebase, $mockedClasses, $methodName, magic: true, iterator: true)
+                ) {
+                    self::reportUndefinedMethod($source, $mockedClasses, $methodName, $args[0]->value);
                 }
-
-                foreach ($lookupClasses as $lookupClass) {
-                    // No code location or source on purpose: mocking a method by name is not a call, so it must
-                    // not make the method "used" for dead code detection.
-                    if (
-                        $codebase->methodExists($lookupClass . '::' . $methodName, with_pseudo: true)
-                        || $codebase->methodExists($lookupClass . '::__call')
-                    ) {
-                        continue 2;
-                    }
-                }
-
-                IssueBuffer::accepts(
-                    new UndefinedMethod(
-                        \sprintf(
-                            'Trying to mock an undefined method %s::%s()',
-                            \implode('&', $mockedClasses),
-                            $methodName,
-                        ),
-                        new CodeLocation($source, $args[0]->value),
-                        $mockedClasses[0] . '::' . $methodName,
-                    ),
-                    $source->getSuppressedIssues(),
-                );
             }
         }
 
         return null;
+    }
+
+    #[\Override]
+    public static function afterMethodCallAnalysis(AfterMethodCallAnalysisEvent $event): void
+    {
+        $call = $event->getExpr();
+        $methodId = \strtolower($event->getDeclaringMethodId());
+        $source = $event->getStatementsSource();
+        $codebase = $event->getCodebase();
+        $types = $source->getNodeTypeProvider();
+
+        if (isset(self::FACTORIES[$methodId])) {
+            $args = self::positionalArgs($call);
+            if (\count($args) === 2) {
+                self::checkNames($codebase, $source, $args[0]->value, $args[1]->value, self::FACTORIES[$methodId]);
+            }
+        } elseif ($call instanceof MethodCall && self::isWillReturn($methodId)) {
+            self::checkReturnValues($codebase, $source, $call);
+        } elseif ($call instanceof MethodCall && \in_array($methodId, self::ONLY_METHODS, true)) {
+            $builder = self::getMockBuilderCall($types, $call);
+            $builderArgs = $builder === null ? [] : self::positionalArgs($builder);
+            $args = self::positionalArgs($call);
+            if (\count($builderArgs) === 1 && \count($args) === 1) {
+                self::checkNames($codebase, $source, $builderArgs[0]->value, $args[0]->value, false);
+            }
+        }
+    }
+
+    /**
+     * @psalm-pure
+     */
+    private static function isWillReturn(string $methodId): bool
+    {
+        [$class, $method] = \explode('::', $methodId);
+
+        return $method === 'willreturn' && \in_array($class, self::EXPECTATION_BUILDERS, true);
+    }
+
+    private static function checkReturnValues(Codebase $codebase, StatementsSource $source, MethodCall $call): void
+    {
+        $values = self::positionalArgs($call);
+
+        // a builder kept in a variable no longer says which method it configures
+        $method = $call->var;
+        while ($method instanceof MethodCall && !self::isNamed($method, 'method')) {
+            $method = $method->var;
+        }
+
+        if ($values === [] || !$method instanceof MethodCall) {
+            return;
+        }
+
+        $types = $source->getNodeTypeProvider();
+        $args = self::positionalArgs($method);
+        $nameType = \count($args) === 1 ? $types->getType($args[0]->value) : null;
+        $doubleType = $types->getType(self::configuredDouble($method, $types));
+        if ($nameType === null || !$nameType->isSingleStringLiteral() || $doubleType === null) {
+            return;
+        }
+
+        $name = $nameType->getSingleStringLiteral()->value;
+        if (\str_contains($name, '::')) {
+            return;
+        }
+
+        // a union of doubles accepts what any of them does, which is not worth finding out
+        $classes = \count($doubleType->getAtomicTypes()) === 1
+            ? self::configurableClasses($codebase, $doubleType->getSingleAtomic())
+            : [];
+        $declared = [];
+        foreach ($classes as $class) {
+            $returnType = MockedReturnType::of($codebase, $class, $name);
+            if ($returnType !== null) {
+                $declared[] = $returnType;
+            }
+        }
+
+        // a method that is only known from @method or __call() can return anything
+        if ($declared === []) {
+            return;
+        }
+
+        $methodId = \implode('&', $classes) . '::' . $name;
+        foreach ($values as $value) {
+            $valueType = $types->getType($value->value);
+            if ($valueType === null) {
+                continue;
+            }
+
+            foreach ($declared as $returnType) {
+                if (MockedReturnType::mayAccept($codebase, $returnType, $valueType)) {
+                    continue 2;
+                }
+            }
+
+            IssueBuffer::accepts(
+                new InvalidArgument(
+                    \sprintf(
+                        'Mocked method %s() has the return type %s and can never return %s',
+                        $methodId,
+                        $declared[0]->getId(),
+                        $valueType->getId(),
+                    ),
+                    new CodeLocation($source, $value->value),
+                    $methodId,
+                ),
+                $source->getSuppressedIssues(),
+            );
+        }
+    }
+
+    /**
+     * @return Expr the double that a ->method() call configures
+     */
+    private static function configuredDouble(MethodCall $method, NodeTypeProvider $types): Expr
+    {
+        // PHPUnit's expects() returns an InvocationMocker that no longer knows the doubled class. A domain class
+        // may have its own expects() and method().
+        $double = $method->var;
+
+        return $double instanceof MethodCall
+            && self::isNamed($double, 'expects')
+            && self::isObjectOf($types->getType($double), self::EXPECTATION_BUILDERS)
+                ? $double->var
+                : $double;
+    }
+
+    /**
+     * @return list<string> the doubled classes of a test double that ->method() configures
+     */
+    private static function configurableClasses(Codebase $codebase, Atomic $atomic): array
+    {
+        $classes = self::mockedClasses($atomic);
+        foreach ($classes as $class) {
+            // a doubled class with its own method() is not configured through PHPUnit's method()
+            if (!$codebase->classOrInterfaceExists($class) || $codebase->methodExists($class . '::method')) {
+                return [];
+            }
+        }
+
+        return $classes;
+    }
+
+    /**
+     * The $this->getMockBuilder() call that starts an onlyMethods() chain. A stored MockBuilder<Foo> may build a subclass.
+     */
+    private static function getMockBuilderCall(NodeTypeProvider $types, MethodCall $onlyMethods): ?MethodCall
+    {
+        $call = $onlyMethods->var;
+        while ($call instanceof MethodCall && self::isObjectOf($types->getType($call), self::MOCK_BUILDERS)) {
+            if (self::isNamed($call, 'getmockbuilder')) {
+                return $call->var instanceof Variable && $call->var->name === 'this' ? $call : null;
+            }
+
+            $call = $call->var;
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<Arg> [] for a first class callable and for unpacked or named arguments
+     */
+    private static function positionalArgs(CallLike $call): array
+    {
+        if ($call->isFirstClassCallable()) {
+            return [];
+        }
+
+        $args = $call->getArgs();
+        foreach ($args as $arg) {
+            if ($arg->unpack || $arg->name !== null) {
+                return [];
+            }
+        }
+
+        return $args;
+    }
+
+    /**
+     * Checks the literal names of a list of methods, or the keys of a configuration, that is written in the call.
+     */
+    private static function checkNames(
+        Codebase $codebase,
+        StatementsSource $source,
+        Expr $classExpr,
+        Expr $methods,
+        bool $configuration,
+    ): void {
+        $types = $source->getNodeTypeProvider();
+        $classType = $types->getType($classExpr);
+        $classAtomic = $classType !== null && \count($classType->getAtomicTypes()) === 1
+            ? $classType->getSingleAtomic()
+            : null;
+        // other class strings may stand for a child class
+        if (
+            !$methods instanceof Array_
+            || !$classAtomic instanceof TLiteralClassString
+            || !$classAtomic->definite_class
+            || !$codebase->classOrInterfaceExists($classAtomic->value)
+        ) {
+            return;
+        }
+
+        $class = $classAtomic->value;
+        $provider = $codebase->classlike_storage_provider;
+        $storage = $provider->get($codebase->classlikes->getUnAliasedName($class));
+        // a stub may leave out real methods
+        $magic = $storage->stubbed;
+        foreach ([...$storage->parent_classes, ...$storage->class_implements, ...$storage->parent_interfaces] as $ancestor) {
+            $magic = $magic || ($provider->has($ancestor) && $provider->get($ancestor)->stubbed);
+        }
+
+        // ReflectionClass::hasMethod() also finds the private methods of parents
+        $hierarchy = [$class, ...\array_values($storage->parent_classes)];
+        foreach ($methods->items as $item) {
+            $node = $configuration ? $item->key : $item->value;
+            $type = $node === null || $item->unpack ? null : $types->getType($node);
+            if ($node === null || $type === null || !$type->isSingleStringLiteral()) {
+                continue;
+            }
+
+            $name = $type->getSingleStringLiteral()->value;
+            if (
+                !\str_contains($name, '::')
+                && !self::definesMethod($codebase, $hierarchy, $name, $magic, iterator: $configuration)
+            ) {
+                self::reportUndefinedMethod($source, [$class], $name, $node);
+            }
+        }
+    }
+
+    /**
+     * @param list<string> $classes the classes, any of which may declare the method
+     * @param bool $magic whether @method and __call() methods count
+     * @param bool $iterator whether the double gets the methods PHPUnit adds to a Traversable
+     */
+    private static function definesMethod(
+        Codebase $codebase,
+        array $classes,
+        string $name,
+        bool $magic,
+        bool $iterator,
+    ): bool {
+        if ($iterator) {
+            foreach ($classes as $class) {
+                if (self::getsIteratorMethods($codebase, $class)) {
+                    $classes[] = \Iterator::class;
+                }
+            }
+        }
+
+        foreach ($classes as $class) {
+            // No code location or source on purpose: mocking a method by name is not a call, so it must not
+            // make the method "used" for dead code detection.
+            if (
+                $codebase->methodExists($class . '::' . $name, with_pseudo: $magic)
+                || $magic && $codebase->methodExists($class . '::__call')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param non-empty-list<string> $classes
+     */
+    private static function reportUndefinedMethod(
+        StatementsSource $source,
+        array $classes,
+        string $name,
+        Expr $node,
+    ): void {
+        IssueBuffer::accepts(
+            new UndefinedMethod(
+                \sprintf('Trying to mock an undefined method %s::%s()', \implode('&', $classes), $name),
+                new CodeLocation($source, $node),
+                $classes[0] . '::' . $name,
+            ),
+            $source->getSuppressedIssues(),
+        );
     }
 
     /**
@@ -177,11 +439,10 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface
     }
 
     /**
-     * Tells PHPUnit's expectation builders apart from a domain class that has its own expects() and method().
-     *
+     * @param list<lowercase-string> $classes
      * @psalm-pure
      */
-    private static function isExpectationBuilder(?Union $type): bool
+    private static function isObjectOf(?Union $type, array $classes): bool
     {
         if ($type === null || \count($type->getAtomicTypes()) !== 1) {
             return false;
@@ -190,7 +451,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface
         $atomic = $type->getSingleAtomic();
 
         return $atomic instanceof TNamedObject
-            && \in_array(\strtolower($atomic->value), self::EXPECTATION_BUILDERS, true);
+            && \in_array(\strtolower($atomic->value), $classes, true);
     }
 
     /**

@@ -229,11 +229,11 @@ Feature: Mocked method names
           $mailer->method('SEND')->willReturn(true);
 
           $child = $this->createMock(Child::class);
-          $child->method('fromBase')->willReturn(null);
+          $child->method('fromBase');
           $child->method('log')->willReturn(1);
-          $child->method('hidden')->willReturn(null);
-          $child->method('finalMethod')->willReturn(null);
-          $child->method('make')->willReturn(null);
+          $child->method('hidden');
+          $child->method('finalMethod');
+          $child->method('make');
           $child->method('magic')->willReturn(1);
 
           $this->createStub(Magic::class)->method('magicInterface')->willReturn(1);
@@ -319,6 +319,10 @@ Feature: Mocked method names
         public function testMocked(): void {
           $mailer = $this->createMock(Mailer::class);
           $mailer->method('sendInvoice')->willReturn(true);
+          $this->createPartialMock(Mailer::class, ['sendInvoice']);
+          $this->getMockBuilder(Mailer::class)->onlyMethods(['sendInvoice']);
+          $this->createConfiguredMock(Mailer::class, ['sendInvoice' => true]);
+          self::createConfiguredStub(Mailer::class, ['sendInvoice' => true]);
           $this->assertSame(1, 1);
         }
       }
@@ -451,3 +455,489 @@ Feature: Mocked method names
       | PossiblyNullReference | Cannot call method method on possibly null value     | 25   |
       | UndefinedMethod       | Trying to mock an undefined method NS\Mailer::typo() | 25   |
     And I see no other errors
+
+  Scenario: An undefined method name of a partial mock is reported
+    Given I have the following code
+      """
+      /** @psalm-mutable */
+      interface Finds {
+        /** @psalm-impure */
+        public function find(): int;
+      }
+
+      /** @psalm-mutable */
+      class Base {
+        /** @psalm-pure */
+        private function parentPrivate(): int { return 1; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @method int magic()
+       */
+      final class Repo extends Base {
+        public function __construct() {}
+
+        /** @psalm-pure */
+        private function hidden(): int { return 1; }
+
+        /** @psalm-pure */
+        protected function guarded(): int { return 1; }
+
+        /** @psalm-pure */
+        final public function sealed(): int { return 1; }
+
+        /** @psalm-pure */
+        public static function make(): int { return 1; }
+      }
+
+      /** @psalm-mutable */
+      abstract class Finder implements Finds {}
+
+      /** @psalm-mutable */
+      final class Dynamic {
+        /** @psalm-impure */
+        public function __call(string $name, array $arguments): mixed { return null; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @extends \Traversable<int, int>
+       */
+      interface Numbers extends \Traversable {}
+
+      /** @psalm-mutable */
+      final class OwnBuilder {
+        /**
+         * @psalm-pure
+         * @param list<string> $methods
+         */
+        public function onlyMethods(array $methods): self { return new self(); }
+
+        /**
+         * @psalm-pure
+         * @param list<string> $methods
+         */
+        public function createPartialMock(string $class, array $methods): self { return new self(); }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param class-string<Repo> $class
+         * @param non-empty-string $name
+         */
+        public function testNames(string $class, string $name): void {
+          $this->createPartialMock(Repo::class, ['typo', 'magic']);
+          $this->createPartialMock(Repo::class, ['parentPrivate', 'hidden', 'guarded', 'sealed', 'make', '__construct', 'MAKE', '$value::get']);
+          $this->createPartialMock(Finder::class, ['find']);
+          $this->createPartialMock(Dynamic::class, ['anything']);
+          $this->createPartialMock(Numbers::class, ['current']);
+          $this->getMockBuilder(Repo::class)->disableOriginalConstructor()->onlyMethods(['sealed', 'built'])->getMock();
+          $this->createPartialMock(Repo::class, [$name, 'mixedIn']);
+          /** @psalm-suppress UndefinedMethod */
+          $this->createPartialMock(Repo::class, ['suppressed']);
+
+          // the builder or the class string may stand for a child class
+          $builder = $this->getMockBuilder(Repo::class);
+          $builder->onlyMethods(['childOnly']);
+          $this->getMockBuilder($class)->onlyMethods(['childOnly']);
+          $this->createPartialMock($class, ['childOnly']);
+
+          (new OwnBuilder())->onlyMethods(['typo']);
+          (new OwnBuilder())->createPartialMock(Repo::class, ['typo']);
+
+          // the chain leaves the builder of Factory
+          $this->getMockBuilder(Factory::class)->getMock()->builder()->onlyMethods(['childOnly']);
+        }
+      }
+
+      /** @psalm-mutable */
+      interface Factory {
+        /**
+         * @psalm-impure
+         * @return \PHPUnit\Framework\MockObject\MockBuilder<Finder>
+         */
+        public function builder(): \PHPUnit\Framework\MockObject\MockBuilder;
+      }
+
+      /** @psalm-require-extends TestCase */
+      trait BuildsRepo {
+        private function buildRepo(): void {
+          $this->getMockBuilder(Repo::class)->disableOriginalConstructor()->onlyMethods(['inTrait']);
+        }
+      }
+
+      final class TraitTest extends TestCase {
+        use BuildsRepo;
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                  | Line |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 73   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 73   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Dynamic::anything() | 76   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::current() | 77   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::built()      | 78   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::mixedIn()    | 79   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::inTrait()    | 109  |
+    And I see no other errors
+
+  Scenario: An undefined method name of a configured mock or stub is reported
+    Given I have the following code
+      """
+      /** @psalm-mutable */
+      class Base {
+        /** @psalm-pure */
+        private function parentPrivate(): int { return 1; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @method int magic()
+       */
+      final class Repo extends Base {
+        /** @psalm-pure */
+        final public function sealed(): int { return 1; }
+
+        /** @psalm-pure */
+        public static function make(): int { return 1; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @extends \Traversable<int, int>
+       */
+      interface Numbers extends \Traversable {}
+
+      final class MyTestCase extends TestCase {
+        /** @param non-empty-string $name */
+        public function testNames(string $name): void {
+          $this->createConfiguredMock(Repo::class, [
+            'typo' => 1,
+            'magic' => 1,
+            'parentPrivate' => 1,
+            'SEALED' => 1,
+            'make' => 1,
+            '$value::get' => 1,
+            $name => 1,
+          ]);
+          $this->createConfiguredStub(Numbers::class, ['current' => 1, 'nope' => 1]);
+          /** @psalm-suppress UndefinedMethod */
+          self::createConfiguredStub(Repo::class, ['suppressed' => 1]);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                 | Line |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 33   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 34   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::nope()    | 41   |
+    And I see no other errors
+
+  Scenario: A willReturn() value the method can never return is reported
+    Given I have the following code
+      """
+      /** @psalm-mutable */
+      interface Repo {
+        /** @psalm-impure */
+        public function find(): string;
+
+        /** @psalm-impure */
+        public function clear(): void;
+
+        /** @psalm-impure */
+        public function abort(): never;
+
+        /** @psalm-impure */
+        public function ratio(): float;
+      }
+
+      /** @psalm-immutable */
+      trait Copies {
+        /** @psalm-pure */
+        public function copy(): self { return new static(); }
+      }
+
+      /** @psalm-immutable */
+      final class Money {
+        use Copies;
+
+        /** @psalm-pure */
+        public function __construct() {}
+
+        /** @psalm-pure */
+        public function zero(): static { return new static(); }
+      }
+
+      /** @psalm-mutable */
+      interface Named {}
+
+      final class Unrelated {}
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @template T of int
+         * @param T $number
+         */
+        public function testValues(bool $flag, mixed $mixed, int $number): void {
+          $repo = $this->createMock(Repo::class);
+          $repo->method('find')->willReturn(42);
+          $repo->expects($this->once())->method('find')->willReturn(null);
+          $repo->expects($this->once())->method('find')->with()->willReturn(true);
+          $repo->method('clear')->willReturn(null);
+          $repo->method('abort')->willReturn(null);
+          $repo->method('ratio')->willReturn(1);
+          $repo->method('FIND')->willReturn('ok', 7, 'ok', 8);
+          $repo->method('find')->willReturn($flag ? 1 : false);
+          $repo->method('clear')->willReturn($mixed);
+          $repo->method('find')->willReturn($number);
+
+          $intersection = $this->createStubForIntersectionOfInterfaces([Repo::class, Named::class]);
+          $intersection->method('find')->willReturn(4);
+
+          $money = $this->createStub(Money::class);
+          $money->method('zero')->willReturn(new Unrelated());
+          $money->method('copy')->willReturn(new Unrelated());
+
+          /** @psalm-suppress InvalidArgument */
+          $repo->method('find')->willReturn(2);
+          $repo->method('find')->willReturn(3);
+
+          $gaps = $this->createStub(Gaps::class);
+          $gaps->method('twin')->willReturn(new Unrelated());
+          $gaps->method('up')->willReturn(new Unrelated());
+          $gaps->method('yes')->willReturn(false);
+          $gaps->method('no')->willReturn(true);
+          $gaps->method('dnf')->willReturn('one');
+          $gaps->method('primitive')->willReturn([]);
+        }
+      }
+
+      /** @psalm-immutable */
+      trait Twins {
+        /** @psalm-pure */
+        public function twin(): static { return new static(); }
+      }
+
+      /** @psalm-immutable */
+      class Root {}
+
+      /** @psalm-immutable */
+      final class Gaps extends Root {
+        use Twins;
+
+        public function __construct() {}
+
+        /** @psalm-pure */
+        public function up(): parent { return new parent(); }
+
+        /** @psalm-pure */
+        public function yes(): true { return true; }
+
+        /** @psalm-pure */
+        public function no(): false { return false; }
+
+        /** @psalm-pure */
+        public function dnf(): (Named&Tagged)|int { return 1; }
+
+        /** @psalm-pure */
+        public function primitive(): int|float|string|bool { return 1; }
+      }
+
+      /** @psalm-mutable */
+      interface Tagged {}
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                             | Line |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 42                                    | 49   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return null                                  | 50   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return true                                  | 51   |
+      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return null                                   | 52   |
+      | InvalidArgument | Mocked method NS\Repo::abort() has the return type never and can never return null                                  | 53   |
+      | InvalidArgument | Mocked method NS\Repo::ratio() has the return type float and can never return 1                                     | 54   |
+      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 7                                     | 55   |
+      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 8                                     | 55   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 1\|false                              | 56   |
+      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return mixed                                  | 57   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return T:fn-ns\mytestcase::testvalues as int | 58   |
+      | InvalidArgument | Mocked method NS\Repo&NS\Named::find() has the return type string and can never return 4                            | 61   |
+      | InvalidArgument | Mocked method NS\Money::zero() has the return type NS\Money&static and can never return NS\Unrelated                | 64   |
+      | InvalidArgument | Mocked method NS\Money::copy() has the return type NS\Money and can never return NS\Unrelated                       | 65   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 3                                     | 69   |
+      | InvalidArgument | Mocked method NS\Gaps::twin() has the return type NS\Gaps&static and can never return NS\Unrelated                         | 72   |
+      | InvalidArgument | Mocked method NS\Gaps::up() has the return type NS\Root and can never return NS\Unrelated                           | 73   |
+      | InvalidArgument | Mocked method NS\Gaps::yes() has the return type true and can never return false                                    | 74   |
+      | InvalidArgument | Mocked method NS\Gaps::no() has the return type false and can never return true                                     | 75   |
+      | InvalidArgument | Mocked method NS\Gaps::dnf() has the return type NS\Named&NS\Tagged\|int and can never return 'one'                 | 76   |
+      | InvalidArgument | Mocked method NS\Gaps::primitive() has the return type scalar and can never return array<never, never>              | 77   |
+    And I see no other errors
+
+  Scenario: A willReturn() value the method may return is not reported
+    Given I have the following code
+      """
+      /** @psalm-mutable */
+      interface Named {}
+
+      /** @psalm-mutable */
+      interface Tagged {}
+
+      /** @psalm-mutable */
+      class Base {}
+
+      final class Child extends Base implements \Stringable {
+        #[\Override]
+        public function __toString(): string { return ''; }
+      }
+
+      enum Unit { case A; }
+
+      enum Backed: string { case A = 'a'; }
+
+      final class Original {}
+
+      \class_alias(Original::class, 'NS\\Alias');
+
+      final class Sealed {}
+
+      /**
+       * @psalm-mutable
+       * @method int number()
+       */
+      interface Magic {}
+
+      final class Printable {
+        /** @psalm-pure */
+        public function __toString(): string { return ''; }
+      }
+
+      /** @psalm-mutable */
+      interface Repo {
+        /** @psalm-impure */
+        public function anything(): mixed;
+
+        /** @psalm-impure */
+        public function scalar(): int|string|null;
+
+        /** @psalm-impure */
+        public function both(): Named&Tagged;
+
+        /**
+         * @psalm-impure
+         * @return int
+         */
+        public function documented();
+
+        /** @psalm-impure */
+        public function base(): Base;
+
+        /** @psalm-impure */
+        public function named(): Named;
+
+        /** @psalm-impure */
+        public function text(): \Stringable;
+
+        /** @psalm-impure */
+        public function items(): iterable;
+
+        /** @psalm-impure */
+        public function handler(): callable;
+
+        /** @psalm-impure */
+        public function number(): int;
+
+        /** @psalm-impure */
+        public function unit(): \UnitEnum;
+
+        /** @psalm-impure */
+        public function backed(): \BackedEnum;
+
+        /** @psalm-impure */
+        public function closure(): \Closure;
+
+        /**
+         * @psalm-impure
+         * @return \Traversable<mixed, mixed>
+         */
+        public function traversable(): \Traversable;
+
+        /** @psalm-impure */
+        public function original(): Original;
+
+        /** @psalm-impure */
+        public function mock(): \PHPUnit\Framework\MockObject\MockObject;
+
+        /** @psalm-impure */
+        public function primitive(): int|float|string|bool;
+
+        /** @psalm-impure */
+        public function optional(): int|float|string|bool|null;
+      }
+
+      /** @psalm-mutable */
+      interface Other {
+        /** @psalm-impure */
+        public function number(): string;
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @template T of int|string
+         * @param T $template
+         * @param Sealed&\PHPUnit\Framework\MockObject\MockObject $bypassed a mock of a final class (bypass-finals)
+         */
+        public function testValues(bool $flag, mixed $mixed, mixed $template, object $bypassed): void {
+          $repo = $this->createStub(Repo::class);
+          $repo->method('anything')->willReturn(1);
+          $repo->method('scalar')->willReturn([]);
+          $repo->method('both')->willReturn(new Base());
+          $repo->method('documented')->willReturn('1');
+          $repo->method('number')->willReturn($mixed);
+          $repo->method('number')->willReturn($template);
+          $repo->method('number')->willReturn($flag ? 1 : 'one');
+          $repo->method('base')->willReturn(new Child());
+          $repo->method('base')->willReturn($this->createStub(Base::class));
+          $repo->method('named')->willReturn(new Base());
+          $repo->method('named')->willReturn($this->createStub(Named::class));
+          $repo->method('text')->willReturn(new Child());
+          $repo->method('text')->willReturn(new Printable());
+          $repo->method('items')->willReturn([1]);
+          $repo->method('items')->willReturn(new \ArrayIterator([1]));
+          $repo->method('handler')->willReturn('strlen');
+
+          /** @psalm-suppress UndefinedClass */
+          $repo->method('base')->willReturn(new Missing());
+
+          $either = $flag ? $this->createStub(Repo::class) : $this->createStub(Other::class);
+          $either->method('number')->willReturn('one');
+
+          $intersection = $this->createStubForIntersectionOfInterfaces([Named::class, Other::class]);
+          $intersection->method('number')->willReturn('one');
+
+          $repo->method('unit')->willReturn(Unit::A);
+          $repo->method('backed')->willReturn(Backed::A);
+          $repo->method('closure')->willReturn(\strlen(...));
+          $repo->method('handler')->willReturn(static fn(): int => 1);
+          $repo->method('traversable')->willReturn((static function () { yield 1; })());
+          $repo->method('items')->willReturn((static function () { yield 1; })());
+          $repo->method('original')->willReturn(new Alias());
+          $repo->method('mock')->willReturn($bypassed);
+
+          // Psalm merges these unions, and PHPUnit takes any value for a union of several types and null
+          $repo->method('primitive')->willReturn(42);
+          $repo->method('primitive')->willReturn(true);
+          $repo->method('optional')->willReturn([]);
+
+          // methods from @method have no native return type
+          $this->createStub(Magic::class)->method('number')->willReturn([]);
+
+          // the stored builder no longer says which method it configures
+          $builder = $repo->method('number');
+          $builder->willReturn('one');
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
