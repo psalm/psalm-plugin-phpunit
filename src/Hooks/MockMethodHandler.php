@@ -20,7 +20,7 @@ use Traversable;
  * Reports ->method('name') on a test double when the doubled class has no such method:
  * PHPUnit throws MethodCannotBeConfiguredException for it at runtime.
  *
- * Methods declared with @method and methods served by __call() are accepted, as PHPUnit 11 has no way
+ * Methods declared with @method and methods served by __call() are accepted, as there is no way
  * to tell them apart from real ones in a type (the same trade-off phpstan-phpunit makes).
  */
 final class MockMethodHandler implements AfterExpressionAnalysisInterface
@@ -30,7 +30,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface
         'phpunit\\framework\\mockobject\\stub',
     ];
 
-    /** What expects() returns: PHPUnit 11 (Builder\*), PHPUnit 12 and 13 */
+    /** What expects() returns in the first PHPUnit 12 releases (Builder\*), in later ones and in 13 */
     private const EXPECTATION_BUILDERS = [
         'phpunit\\framework\\mockobject\\builder\\invocationmocker',
         'phpunit\\framework\\mockobject\\builder\\invocationstubber',

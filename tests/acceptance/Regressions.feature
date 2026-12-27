@@ -1,7 +1,7 @@
 Feature: Regressions
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Invalid psalm annotation on a class does not crash psalm
     Given I have the following code
@@ -20,11 +20,11 @@ Feature: Regressions
       """
       final class MyTestCase extends TestCase {
         /**
-         * @before
          * @psalm-rm-Rf-slash
          * @return void
          * @psalm-capabilities read-props
          */
+        #[\PHPUnit\Framework\Attributes\Before]
         public function preparation() {}
       }
       """
@@ -39,11 +39,11 @@ Feature: Regressions
       """
       final class MyTestCase extends TestCase {
         /**
-         * @test
          * @psalm-force-push-master
          * @return void
          * @psalm-capabilities read-props
          */
+        #[\PHPUnit\Framework\Attributes\Test]
         public function doThings() {}
       }
       """

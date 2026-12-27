@@ -1,7 +1,7 @@
 Feature: CliOnly
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: A test case calls code that only runs from the command line
     Given I have the following code

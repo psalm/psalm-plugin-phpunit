@@ -1,7 +1,7 @@
 Feature: Exceptions
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Unused calls after expectException are not reported
     Given I have the following code

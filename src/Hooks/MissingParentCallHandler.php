@@ -7,6 +7,7 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 use PhpParser\Node\Name;
 use Psalm\Codebase;
 use Psalm\IssueBuffer;
+use Psalm\PhpUnitPlugin\Fix\ParentCallFix;
 use Psalm\PhpUnitPlugin\FixtureMethods;
 use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Suppressions;
@@ -85,18 +86,24 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
                 continue;
             }
 
-            IssueBuffer::accepts(
-                new MissingParentCall(
-                    \sprintf('Missing call to parent::%s()', $methodName),
-                    $methodStorage->location,
-                ),
-                Suppressions::of(
-                    $methodStorage->location,
-                    $methodStorage->suppressed_issues + $declaringStorage->suppressed_issues,
-                    $storage,
-                    $source,
-                ),
+            $issue = new MissingParentCall(
+                \sprintf('Missing call to parent::%s()', $methodName),
+                $methodStorage->location,
             );
+            $suppressedIssues = Suppressions::of(
+                $methodStorage->location,
+                $methodStorage->suppressed_issues + $declaringStorage->suppressed_issues,
+                $storage,
+                $source,
+            );
+            $fix = $declaringStorage->is_trait
+                ? null
+                : ParentCallFix::of($codebase->getFileContents($source->getFilePath()), $method);
+            if ($fix !== null && $codebase->shouldFixIssue($issue, $suppressedIssues)) {
+                $event->setFileReplacements([...$event->getFileReplacements(), $fix]);
+            } else {
+                IssueBuffer::accepts($issue, $suppressedIssues, $fix !== null);
+            }
         }
 
         return null;

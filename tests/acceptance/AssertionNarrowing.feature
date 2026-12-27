@@ -1,7 +1,7 @@
 Feature: AssertionNarrowing
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: assertArrayHasKey defines the offset like array_key_exists
     Given I have the following code
