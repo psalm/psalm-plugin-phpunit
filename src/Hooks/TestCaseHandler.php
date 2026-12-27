@@ -6,6 +6,7 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 
 use function count;
 
+use PhpParser\BuilderFactory;
 use PhpParser\Node;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\AttributeGroup;
@@ -41,11 +42,15 @@ use PHPUnit\Framework\Attributes\DependsUsingShallowClone;
 use PHPUnit\Framework\Attributes\PostCondition;
 use PHPUnit\Framework\Attributes\PreCondition;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\TestWithJson;
 use Psalm\Aliases;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
+use Psalm\Internal\Analyzer\Statements\Expression\SimpleTypeInferer;
 use Psalm\Internal\MethodIdentifier;
+use Psalm\Internal\Provider\NodeDataProvider;
 use Psalm\Internal\Type\Comparator\TypeComparisonResult;
 use Psalm\Internal\Type\Comparator\UnionTypeComparator;
 use Psalm\Internal\Type\TemplateResult;
@@ -549,7 +554,11 @@ final class TestCaseHandler implements
 
             $providers = self::getDataProviders($stmt_method, $method_aliases, $aliases, $class_storage);
             $closure_providers = self::getClosureProviders($stmt_method, $method_aliases);
-            if ($providers === [] && $closure_providers === []) {
+            // PHPUnit ignores #[TestWith] next to any data provider
+            $test_with = self::countProviderAttributes($stmt_method, $method_aliases) === 0
+                ? self::getTestWithDatasets($codebase, $stmt_method, $method_aliases, $method_storage)
+                : [];
+            if ($providers === [] && $closure_providers === [] && $test_with === []) {
                 continue;
             }
 
@@ -721,7 +730,7 @@ final class TestCaseHandler implements
                     );
                 }
 
-                $closure_return_type = DataProviderClosureHandler::returnType($method_storage, $closure['position']);
+                $closure_return_type = DatasetTypeHandler::dataType($method_storage, $closure['position']);
                 if ($closure_return_type === null) {
                     continue;
                 }
@@ -732,6 +741,26 @@ final class TestCaseHandler implements
                     'type' => $closure_return_type,
                     'location' => $closure_location,
                     'return_type_location' => $closure_location,
+                    'return_type_suppressions' => $test_suppressions,
+                    'hint' => '',
+                ];
+            }
+
+            foreach ($test_with as $dataset) {
+                $dataset_location = $method_storage->location->setCommentLine($dataset['line']);
+                if (self::hasPositionalAfterNamed($dataset['type'])) {
+                    IssueBuffer::accepts(new Issue\InvalidNamedArgument(
+                        'Cannot use positional argument after named argument in the dataset of ' . $dataset['name'],
+                        $dataset_location,
+                    ), $test_suppressions);
+                }
+
+                $provided_types[] = [
+                    'name' => $dataset['name'],
+                    // checked as a provider of this one dataset
+                    'type' => new Type\Union([Type\Atomic\TKeyedArray::make([$dataset['type']], is_list: true)]),
+                    'location' => $dataset_location,
+                    'return_type_location' => $dataset_location,
                     'return_type_suppressions' => $test_suppressions,
                     'hint' => '',
                 ];
@@ -983,6 +1012,18 @@ final class TestCaseHandler implements
 
                 /** @var Type\Atomic\TArray|Type\Atomic\TKeyedArray $dataset_type */
                 $dataset_type = self::getAtomics($provider_return_type->type_params[1])['array'];
+
+                if ($dataset_type instanceof Type\Atomic\TArray && $dataset_type->isEmptyArray()) {
+                    if (($method_storage->required_param_count ?? 0) > $dependency_values) {
+                        IssueBuffer::accepts(new Issue\TooFewArguments(
+                            'Too few arguments for ' . $method_name . ' - expecting at least 1, but saw 0 provided by '
+                            . $provider_name . ':(' . $provider_return_type_string . ')',
+                            $provider_docblock_location,
+                            $method_name,
+                        ), $test_suppressions);
+                    }
+                    continue;
+                }
 
                 if ($dataset_type instanceof Type\Atomic\TArray) {
                     // The dataset length is unknown, so assume the trailing params receive the return values
@@ -1378,6 +1419,33 @@ final class TestCaseHandler implements
         }
     }
 
+    /**
+     * The shape of a literal keeps the order of its keys, one declared in a docblock may not.
+     *
+     * @psalm-mutation-free
+     */
+    private static function hasPositionalAfterNamed(Type\Union $dataset): bool
+    {
+        $shape = \count($dataset->getAtomicTypes()) === 1 ? $dataset->getSingleAtomic() : null;
+        if (!$shape instanceof Type\Atomic\TKeyedArray || $shape->from_docblock) {
+            return false;
+        }
+
+        $named = false;
+        foreach ($shape->properties as $key => $value) {
+            if ($value->possibly_undefined) {
+                continue;
+            }
+            if (\is_string($key)) {
+                $named = true;
+            } elseif ($named) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @psalm-pure */
     public static function hasStringKeys(Type\Atomic\TKeyedArray $dataset_type, bool $required_only = false): bool
     {
@@ -1598,8 +1666,68 @@ final class TestCaseHandler implements
     }
 
     /**
+     * @return list<array{line: int, name: string, type: Type\Union}> datasets with a known type
+     */
+    private static function getTestWithDatasets(
+        Codebase $codebase,
+        ClassMethod $method,
+        Aliases $aliases,
+        MethodStorage $storage,
+    ): array {
+        $datasets = [];
+        foreach ($method->getAttrGroups() as $group) {
+            foreach ($group->attrs as $attribute) {
+                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
+                $args = self::attributeArguments($attribute);
+                $type = null;
+                if ($attribute_class === TestWith::class) {
+                    $name = '#[TestWith]';
+                    $data = $args['data'] ?? $args[0] ?? null;
+                    if ($data !== null) {
+                        $type = DatasetTypeHandler::dataType($storage, $data->getStartFilePos());
+                    }
+                } elseif ($attribute_class === TestWithJson::class) {
+                    $name = '#[TestWithJson]';
+                    $json = $args['json'] ?? $args[0] ?? null;
+                    // Psalm doesn't type a long string as a literal
+                    $string = $json instanceof String_ ? $json->value : null;
+                    if ($string === null && $json !== null) {
+                        $json_type = DatasetTypeHandler::dataType($storage, $json->getStartFilePos());
+                        $string = $json_type !== null && $json_type->isSingleStringLiteral()
+                            ? $json_type->getSingleStringLiteral()->value
+                            : null;
+                    }
+                    /** @var mixed $values */
+                    $values = $string === null ? null : \json_decode($string, true);
+                    if (\is_array($values)) {
+                        $type = SimpleTypeInferer::infer(
+                            $codebase,
+                            new NodeDataProvider(),
+                            (new BuilderFactory())->val($values),
+                            $aliases,
+                        );
+                    }
+                } else {
+                    continue;
+                }
+
+                // Psalm reports an argument that is not an array itself
+                if ($type !== null && $type->isArray()) {
+                    $datasets[] = [
+                        'line' => $attribute->getStartLine(),
+                        'name' => $name,
+                        'type' => $type,
+                    ];
+                }
+            }
+        }
+
+        return $datasets;
+    }
+
+    /**
      * The closure of each #[DataProviderClosure] whose argument is a literal closure, by the start offset that
-     * DataProviderClosureHandler keys its return type by.
+     * DatasetTypeHandler keys its return type by.
      *
      * @return list<array{line: int, position: int, statements: array<array-key, Node\Stmt>}>
      */

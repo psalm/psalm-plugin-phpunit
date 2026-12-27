@@ -21,6 +21,8 @@ Layout:
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
   for two arguments of one scalar type. Psalter fixes the null, boolean and equals suggestions
   (`Plugin` declares them with `PluginFixableIssuesInterface`), not the count ones.
+- `src/Hooks/DatasetTypeHandler.php`: the `AfterExpressionAnalysis` hook that keeps the types of `#[TestWith]`
+  and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
   infers for each dataset of a static provider with only a native return type (never the merged type of all
   datasets). `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its

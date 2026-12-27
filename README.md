@@ -30,7 +30,7 @@ Plugin issues are suppressed by name: `<PluginIssue name="MissingParentCall" err
 
 ### Data providers and datasets
 
-Providers (`#[DataProvider]`, `#[DataProviderExternal]`, `#[DataProviderClosure]`, `@dataProvider`) and their datasets are checked against the test method. A provider that is not `public static` is an `InvalidDataProvider`. Named datasets are matched to parameters by name (`InvalidNamedArgument`, `TooFewArguments`). Parameters take the types of the datasets.
+Providers (`#[DataProvider]`, `#[DataProviderExternal]`, `#[DataProviderClosure]`, `@dataProvider`) and their datasets, as well as `#[TestWith]` and `#[TestWithJson]` datasets, are checked against the test method. A provider that is not `public static` is an `InvalidDataProvider`. Named datasets are matched to parameters by name (`InvalidNamedArgument`, `TooFewArguments`). Parameters take the types of provider datasets.
 
 ```php
 public static function amounts(): iterable
@@ -44,6 +44,11 @@ public function testAmount(int $cents): void {}
 
 #[DataProvider('amunts')] // UndefinedMethod
 public function testTypo(int $cents): void {}
+
+#[TestWith([PHP_INT_MAX])] // no issue
+#[TestWith(['100'])] // InvalidArgument
+#[TestWithJson('[]')] // TooFewArguments
+public function testLimit(int $cents): void {}
 ```
 
 ### Test discovery and unused code
