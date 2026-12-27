@@ -4,37 +4,32 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 
 use function count;
 
-use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
-use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\Node\Scalar\Int_;
-use PhpParser\NodeFinder;
 use Psalm\CodeLocation;
 use Psalm\FileManipulation;
-use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\IssueBuffer;
 use Psalm\Node\VirtualNode;
+use Psalm\PhpUnitPlugin\Fix\AssertCountFix;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterMethodCallAnalysisEvent;
-use Psalm\Type;
 use Psalm\Type\Atomic\TNamedObject;
 use Psalm\Type\Union;
 
 /**
  * Suggests the dedicated assertion for assertSame(null|true|false, ...) and assertSame(n, count(...)) in either
  * argument order, and assertSame() over assertEquals() when both arguments are of the same scalar type. Psalter
- * fixes them (see Plugin::getFixableIssues()), a count one only when assertCount() is equivalent.
+ * fixes them (see Plugin::getFixableIssues()), a count one only in the usual argument order.
  */
 final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterface
 {
@@ -59,6 +54,11 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
     public static function afterMethodCallAnalysis(AfterMethodCallAnalysisEvent $event): void
     {
         $declaringMethodId = \strtolower($event->getDeclaringMethodId());
+        if (!\str_starts_with($declaringMethodId, self::ASSERT_CLASS_PREFIX)) {
+            return;
+        }
+
+        $method = \substr($declaringMethodId, \strlen(self::ASSERT_CLASS_PREFIX));
         $call = $event->getExpr();
         if ($call->isFirstClassCallable()) {
             return;
@@ -69,13 +69,6 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
             return;
         }
 
-        if (!\str_starts_with($declaringMethodId, self::ASSERT_CLASS_PREFIX)) {
-            self::vetoFixes($call, $event);
-
-            return;
-        }
-
-        $method = \substr($declaringMethodId, \strlen(self::ASSERT_CLASS_PREFIX));
         [$expected, $actual] = [$args[0]->value, $args[1]->value];
         // assertSame($flag, true), assertSame(count($items), 3): the literal goes first, the count() call last
         $swapped = self::literalName($expected) === null
@@ -86,16 +79,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         $literal = self::literalName($expected);
         $fixedName = null;
         $dropLiteral = null;
-        $isCountComparison = isset(self::COUNT_METHODS[$method])
-            && self::isIntegerCountComparison($expected, $actual, $event);
-        $countFix = $isCountComparison
-            ? self::countFix($call, 'assert' . self::COUNT_METHODS[$method][1] . 'Count', $swapped, $event)
-            : null;
-        $source = $event->getStatementsSource();
-        // The code of a trait or a loop is analysed several times, the fix must hold for each analysis
-        if ($countFix === null && $event->getCodebase()->alter_code && !$call instanceof VirtualNode) {
-            FileManipulationBuffer::veto($source->getFilePath(), self::countFixRange($call, ''));
-        }
+        $countFix = null;
 
         // assertEquals(true, 1) passes while assertTrue(1) fails, so assertEquals() needs a bool actual
         if (
@@ -118,7 +102,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
                 $name,
                 $swapped ? '..., ' . $literal : $literal . ', ...',
             );
-        } elseif ($isCountComparison) {
+        } elseif (isset(self::COUNT_METHODS[$method]) && self::isIntegerCountComparison($expected, $actual, $event)) {
             [$name, $not] = self::COUNT_METHODS[$method];
             $issueClass = UnspecificCountAssertion::class;
             $message = \sprintf(
@@ -127,6 +111,10 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
                 $name,
                 $swapped ? 'count(...), ...' : '..., count(...)',
             );
+            $countName = 'assert' . $not . 'Count';
+            if (!$swapped && self::replacements($call, $countName, null, $event) !== []) {
+                $countFix = AssertCountFix::of($call, $actual, $countName, $event);
+            }
         } elseif (
             isset(self::EQUALS_METHODS[$method])
             && ($family = self::scalarFamily($expected, $event)) !== null
@@ -145,6 +133,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
             return;
         }
 
+        $source = $event->getStatementsSource();
         $issue = new $issueClass($message, new CodeLocation($source, $call));
         $replacements = $fixedName === null
             ? \array_filter([$countFix])
@@ -281,130 +270,6 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         $rename = new FileManipulation($methodName->getStartFilePos(), $methodName->getEndFilePos() + 1, $fixedName);
 
         return $dropLiteral === null ? [$rename] : [$rename, $dropLiteral];
-    }
-
-    /**
-     * A trait may be used by a test case and by a class with an assertSame() of its own
-     */
-    private static function vetoFixes(MethodCall|StaticCall $call, AfterMethodCallAnalysisEvent $event): void
-    {
-        $name = $call->name;
-        if (
-            !$event->getCodebase()->alter_code
-            || $call instanceof VirtualNode
-            || !$name instanceof Identifier
-            || !isset(self::COUNT_METHODS[$name->toLowerString()])
-        ) {
-            return;
-        }
-
-        [$first, $second] = $call->getArgs();
-        $path = $event->getStatementsSource()->getFilePath();
-        foreach ([
-            [$name->getStartFilePos(), $second->value->getEndFilePos() + 1],
-            [$name->getStartFilePos(), $name->getEndFilePos() + 1],
-            [$first->getStartFilePos(), $second->getStartFilePos()],
-            [$first->getEndFilePos() + 1, $second->getEndFilePos() + 1],
-        ] as [$start, $end]) {
-            FileManipulationBuffer::veto($path, new FileManipulation($start, $end, ''));
-        }
-    }
-
-    private static function countFixRange(MethodCall|StaticCall $call, string $replacement): FileManipulation
-    {
-        $end = $call->getArgs()[1]->value->getEndFilePos() + 1;
-
-        return new FileManipulation($call->name->getStartFilePos(), $end, $replacement);
-    }
-
-    /**
-     * assertCount() accepts more than count() does (any Traversable), and calls count() after the evaluation of all its
-     * arguments.
-     */
-    private static function countFix(
-        MethodCall|StaticCall $call,
-        string $fixedName,
-        bool $swapped,
-        AfterMethodCallAnalysisEvent $event,
-    ): ?FileManipulation {
-        $args = $call->getArgs();
-        // Not the positions of the Arg nodes, which include parentheses and the comments in them
-        [$first, $second] = [$args[0]->value, $args[1]->value];
-        [$expected, $count] = $swapped ? [$second, $first] : [$first, $second];
-        $counted = $count instanceof MethodCall
-            ? $count->var
-            : ($count instanceof FuncCall ? $count->getArgs()[0]->value : null);
-        $codebase = $event->getCodebase();
-        $source = $event->getStatementsSource();
-        $nodes = $source->getNodeTypeProvider();
-        $type = $counted === null ? null : $nodes->getType($counted);
-        $countable = Type::combineUnionTypes(Type::getArray(), new Union([new TNamedObject('Countable')]));
-        if (
-            $counted === null
-            || $type === null
-            || !$codebase->isTypeContainedByType($type, $countable)
-            || $nodes->getType($count)?->isInt() !== true
-            || self::replacements($call, $fixedName, null, $event) === []
-        ) {
-            return null;
-        }
-
-        $isActive = static fn(Arg $message): bool => $message->unpack || !self::isInert($message->value, $event);
-        $isMessageSafe = $codebase->isTypeContainedByType($type, Type::getArray())
-            || \array_filter(\array_slice($args, 2), $isActive) === [];
-        $code = $codebase->getFileContents($source->getFilePath());
-        $countedCode = self::countedCode($count, $counted, $code);
-        $end = isset($args[2]) ? $args[2]->getStartFilePos() : $call->getEndFilePos() + 1;
-        // A comment would end up next to the other argument
-        $canSwap = ($expected instanceof Int_ || (self::isInert($expected, $event) && $counted instanceof Variable))
-            && \preg_match('~//|/\*|#~', self::slice($code, $call->name->getEndFilePos() + 1, $end)) !== 1;
-        if ($countedCode === null || !$isMessageSafe || ($swapped && !$canSwap)) {
-            return null;
-        }
-
-        return self::countFixRange(
-            $call,
-            $fixedName
-                . self::slice($code, $call->name->getEndFilePos() + 1, $first->getStartFilePos())
-                . self::slice($code, $expected->getStartFilePos(), $expected->getEndFilePos() + 1)
-                . self::slice($code, $first->getEndFilePos() + 1, $second->getStartFilePos())
-                . $countedCode,
-        );
-    }
-
-    /**
-     * @return string|null null when the count() call has comments, which would be lost
-     */
-    private static function countedCode(Expr $count, Expr $counted, string $code): ?string
-    {
-        $before = self::slice($code, $count->getStartFilePos(), $counted->getStartFilePos());
-        $value = self::slice($code, $counted->getStartFilePos(), $counted->getEndFilePos() + 1);
-        $after = self::slice($code, $counted->getEndFilePos() + 1, $count->getEndFilePos() + 1);
-        $call = $count instanceof MethodCall ? '~^(\)*)\s*->\s*count\s*\(\s*\)$~i' : '~^()\s*,?\s*\)$~';
-        if (\preg_match($call, $after, $closing) !== 1) {
-            return null;
-        }
-
-        return $count instanceof MethodCall
-            ? $before . $value . $closing[1]
-            : (\preg_match('~^[\w\\\\]+\s*\(\s*$~', $before) === 1 ? $value : null);
-    }
-
-    private static function slice(string $code, int $start, int $end): string
-    {
-        return \substr($code, $start, $end - $start);
-    }
-
-    /**
-     * Whether the evaluation of the expression, and its conversion to a string, run no other code
-     */
-    private static function isInert(Expr $expr, AfterMethodCallAnalysisEvent $event): bool
-    {
-        return (new NodeFinder())->findFirst([$expr], static fn(Node $node): bool => match (true) {
-            $node instanceof Node\Scalar, $node instanceof ConstFetch, $node instanceof Expr\ClassConstFetch,
-            $node instanceof Variable, $node instanceof Expr\BinaryOp\Concat => self::scalarFamily($node, $event) === null,
-            default => $node instanceof Expr,
-        }) === null;
     }
 
     private static function isCountCall(Expr $expr, AfterMethodCallAnalysisEvent $event): bool

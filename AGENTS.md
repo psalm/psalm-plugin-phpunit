@@ -19,12 +19,12 @@ Layout:
 - `src/Hooks/AssertSameSuggestionHandler.php` and `src/Issue/Unspecific*Assertion.php`: the
   `AfterMethodCallAnalysis` hook and plugin issues that suggest `assertNull()`, `assertTrue()` /
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
-  for two arguments of one scalar type. Psalter fixes them (`Plugin` declares every fixable issue with
-  `PluginFixableIssuesInterface`), a count comparison only when `assertCount()` is equivalent. Code analysed
-  several times (traits, loops) is only fixed when each analysis agrees (`FileManipulationBuffer::veto()`).
-- `src/DataProviderFix.php`: the Psalter fix of `InvalidDataProvider`, which `TestCaseHandler` adds to the file that
-  declares the provider. Only providers that need no instance and whose modifiers no other declaration, trait
-  adaptation or `__call()` depends on. `src/NodeSearch.php` searches the body of a method for a node.
+  for two arguments of one scalar type. Psalter fixes them, a count comparison only in the usual argument order.
+- `src/Fix/`: the classes that build the Psalter edits (a `FileManipulation`, or null when the code is not the plain
+  case), while the hooks decide what to report. `Plugin` declares every fixable issue with
+  `PluginFixableIssuesInterface`. `DataProviderFix` makes a provider `public static`, `AssertCountFix` writes
+  `assertCount()` and `ParentCallFix` adds the `parent::` call. An unfixed issue is still reported, so a fix refuses
+  whatever would need a long proof that the code keeps its meaning.
 - `src/Hooks/DatasetTypeHandler.php`: the `AfterExpressionAnalysis` hook that keeps the types of `#[TestWith]`
   and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
@@ -40,9 +40,6 @@ Layout:
   metadata is ignored by PHPUnit, so the plugin reports it and stops honouring it in `TestCaseHandler`.
 - `src/Hooks/MissingParentCallHandler.php` and `src/Issue/MissingParentCall.php`: the
   `AfterClassLikeAnalysis` hook and plugin issue for `setUp()`-style overrides without a `parent::` call.
-- `src/Hooks/ParentCallFixHandler.php`: the Psalter fix of `MissingParentCall` (the call goes last in tear down hooks,
-  first in the others), and the `AfterFunctionLikeAnalysis` hook that keeps whether the end of a tear down hook is
-  always reached, as the types this depends on are gone once the class is analysed.
 - `src/Hooks/FixtureMethodOverrideHandler.php`: registered only for the plugin option
   `ensureOverrideAttributeOnFixtureMethods` = `false`. Suppresses `MissingOverrideAttribute` on `setUp()`-style
   overrides that call `parent::`. `src/PluginConfig.php` reads the options, `src/FixtureMethods.php` lists the methods.
@@ -223,10 +220,7 @@ workaround explicitly in the report.
   - `When I run Psalter with the issues "X"` runs `vendor/bin/psalter --issues=X` in the scenario
     directory and fails unless Psalter exits 0 (the failure shows the exit code and the output);
     `Then the code is` (a PyString) compares `code.php` with the preamble plus the given code.
-    `When I run Psalter with the issues "X" on "<file>"` analyses that file only, and
     `Then the code in "<file>" is` compares another file, without the preamble.
-    `Then Psalm can fix N of the issues on "<file>"` counts the issues Psalm marks as fixable.
-    `Given the code has Windows line endings` converts `code.php` and the code `Then the code is` expects.
   - `When I run Psalm with an overlay of "<file>"` records the references first, so it takes two runs;
     `Then the overlay is refused because "<file>" is read by the plugin` covers `Plugin::getFileReads()`.
 - Ways a scenario silently asserts nothing:

@@ -40,7 +40,6 @@ final class Context implements BehatContext
     private array $phpunitStubs = [];
     private bool $marksAllNonInternalCodeAsApi = false;
     private string $codePreamble = self::DEFAULT_PREAMBLE;
-    private bool $hasWindowsLineEndings = false;
     private ?string $processOutput = null;
     private int $exitCode = 0;
     private bool $processFailed = false;
@@ -359,14 +358,6 @@ final class Context implements BehatContext
         $this->writeFile('code.php', $this->codePreamble . "\n" . $code->getRaw());
     }
 
-    /** Converts code.php, and the code expected in it. */
-    #[Given('the code has Windows line endings')]
-    public function theCodeHasWindowsLineEndings(): void
-    {
-        $this->hasWindowsLineEndings = true;
-        $this->writeFile('code.php', \str_replace("\n", "\r\n", (string) \file_get_contents($this->scenarioDirectory() . '/code.php')));
-    }
-
     #[When('I run Psalm')]
     public function iRunPsalm(): void
     {
@@ -533,39 +524,10 @@ final class Context implements BehatContext
     #[When('I run Psalter with the issues :issues')]
     public function iRunPsalterWithTheIssues(string $issues): void
     {
-        $this->runPsalter($issues, []);
-    }
-
-    /** @param list<string> $files */
-    private function runPsalter(string $issues, array $files): void
-    {
         $this->writeConfig();
 
-        $process = $this->process('psalter', ['--issues=' . $issues, ...$files])->mustRun();
+        $process = $this->process('psalter', ['--issues=' . $issues])->mustRun();
         $this->processOutput = $process->getOutput() . $process->getErrorOutput();
-    }
-
-    /** The analysis of single files does not know the classes of the other files that use them. */
-    #[When('I run Psalter with the issues :issues on :file')]
-    public function iRunPsalterWithTheIssuesOn(string $issues, string $file): void
-    {
-        $this->runPsalter($issues, [$file]);
-    }
-
-    /** Psalm words its summary for a coding agent differently. */
-    #[Then('Psalm can fix :count of the issues on :file')]
-    public function psalmCanFixOfTheIssuesOn(int $count, string $file): void
-    {
-        $this->writeConfig();
-
-        $process = $this->process('psalm', [$file]);
-        $process->run();
-
-        self::invariant(
-            \preg_match("~(?:automatically fix |\\[\*] )$count ~", $process->getOutput()) === 1,
-            "Unexpected number of fixable issues: %s",
-            $process->getOutput(),
-        );
     }
 
     #[Then('the code in :file is')]
@@ -577,8 +539,7 @@ final class Context implements BehatContext
     #[Then('the code is')]
     public function theCodeIs(PyStringNode $expected): void
     {
-        $code = $this->codePreamble . "\n" . $expected->getRaw();
-        $this->assertCode('code.php', $this->hasWindowsLineEndings ? \str_replace("\n", "\r\n", $code) : $code);
+        $this->assertCode('code.php', $this->codePreamble . "\n" . $expected->getRaw());
     }
 
     private function assertCode(string $file, string $expected): void

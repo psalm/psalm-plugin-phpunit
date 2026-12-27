@@ -58,11 +58,10 @@ use Psalm\Internal\Type\TemplateResult;
 use Psalm\Internal\Type\TypeExpander;
 use Psalm\Issue;
 use Psalm\IssueBuffer;
-use Psalm\PhpUnitPlugin\DataProviderFix;
 use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
 use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
 use Psalm\PhpUnitPlugin\DocblockSpecials;
-use Psalm\PhpUnitPlugin\FixtureMethods;
+use Psalm\PhpUnitPlugin\Fix\DataProviderFix;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\Issue\InvalidPhpUnitAnnotation;
 use Psalm\PhpUnitPlugin\PhpUnitVersion;
@@ -1367,7 +1366,7 @@ final class TestCaseHandler implements
             'static' => !$provider_method_storage->is_static,
         ]));
         // One edit adds both modifiers, in the file of the provider
-        $fix = $missing === [] ? null : DataProviderFix::of($provider_id, $provider_method_storage, $codebase);
+        $fix = $missing === [] ? null : DataProviderFix::of($provider_id, $codebase);
         foreach ($missing as $modifier) {
             $message = 'Data provider method ' . $apparent_provider_method_name . ' must be ' . $modifier;
             $issue = new InvalidDataProvider($message, $location);
@@ -2115,21 +2114,6 @@ final class TestCaseHandler implements
         }
 
         return Type::getFQCLNFromString($expression->class->toCodeString(), $aliases);
-    }
-
-    /**
-     * Whether PHPUnit runs the method itself when it is public
-     *
-     * @internal
-     */
-    public static function isTestOrHook(ClassMethod $method, Aliases $aliases): bool
-    {
-        $name = $method->name->toLowerString();
-        $run_by_phpunit = ['test', 'before', 'after', 'preCondition', 'postCondition', 'beforeClass', 'afterClass'];
-
-        return \str_starts_with($name, 'test')
-            || isset(FixtureMethods::NAMES[$name])
-            || \array_intersect($run_by_phpunit, \array_keys(self::getSpecials($method, $aliases))) !== [];
     }
 
     /** @param array<string, list<array{int, string}>> $specials */

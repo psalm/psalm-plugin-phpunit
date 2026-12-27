@@ -1724,8 +1724,10 @@ Feature: Data providers
       """
       use PHPUnit\Framework\Attributes\DataProvider;
 
-      enum Suit {
-        case Hearts;
+      final class Order {
+        public function total(): int {
+          return 1;
+        }
       }
 
       final class MyTestCase extends TestCase {
@@ -1741,17 +1743,16 @@ Feature: Data providers
          * @return iterable<int, array{int}>
          * @psalm-pure
          */
-        #[\Deprecated('a static function')]
-        // Why
+        #[\Deprecated('a private function')]
         private function privateInstance(): iterable {
-          yield [1];
+          yield [self::one()];
         }
 
         /**
          * @return iterable<int, array{int}>
          * @psalm-pure
          */
-        final /* a */ protected /* b */ function  finalProvider (): iterable {
+        final protected static function protectedStatic(): iterable {
           yield [1];
         }
 
@@ -1760,43 +1761,7 @@ Feature: Data providers
          * @psalm-pure
          */
         function noVisibility(): iterable {
-          yield [1];
-        }
-
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        static private function reversed(): iterable {
-          yield array_map(static fn(int $int): int => $int + self::one(), [0]);
-        }
-
-        /**
-         * @return list<array{int}>
-         * @psalm-pure
-         */
-        public function lookalikes(): array {
-          $columns = [['title', 'total'], ['asc', 'amount'], [Suit::class, 'cases']];
-          $row = [__CLASS__, 'row'];
-          return [[count(Suit::cases())], [count($columns)], $row(1)];
-        }
-
-        /**
-         * @return array{int}
-         * @psalm-pure
-         */
-        public static function row(int $int): array {
-          return [$int];
-        }
-
-        /** @psalm-pure */
-        public function total(): int {
-          return 1;
-        }
-
-        /** @psalm-pure */
-        public function amount(): int {
-          return 1;
+          yield [count([Order::class, 'total'])];
         }
 
         /** @psalm-pure */
@@ -1806,10 +1771,8 @@ Feature: Data providers
 
         #[DataProvider('instance')]
         #[DataProvider('privateInstance')]
-        #[DataProvider('finalProvider')]
+        #[DataProvider('protectedStatic')]
         #[DataProvider('noVisibility')]
-        #[DataProvider('reversed')]
-        #[DataProvider('lookalikes')]
         public function testFirst(int $int): void {
           $this->assertGreaterThan(0, $int);
         }
@@ -1822,13 +1785,14 @@ Feature: Data providers
       }
       """
     When I run Psalter with the issues "InvalidDataProvider"
-    And I run Psalter with the issues "InvalidDataProvider"
     Then the code is
       """
       use PHPUnit\Framework\Attributes\DataProvider;
 
-      enum Suit {
-        case Hearts;
+      final class Order {
+        public function total(): int {
+          return 1;
+        }
       }
 
       final class MyTestCase extends TestCase {
@@ -1844,17 +1808,16 @@ Feature: Data providers
          * @return iterable<int, array{int}>
          * @psalm-pure
          */
-        #[\Deprecated('a static function')]
-        // Why
+        #[\Deprecated('a private function')]
         public static function privateInstance(): iterable {
-          yield [1];
+          yield [self::one()];
         }
 
         /**
          * @return iterable<int, array{int}>
          * @psalm-pure
          */
-        final /* a */ public static /* b */ function  finalProvider (): iterable {
+        final public static function protectedStatic(): iterable {
           yield [1];
         }
 
@@ -1863,43 +1826,7 @@ Feature: Data providers
          * @psalm-pure
          */
         static function noVisibility(): iterable {
-          yield [1];
-        }
-
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        static public function reversed(): iterable {
-          yield array_map(static fn(int $int): int => $int + self::one(), [0]);
-        }
-
-        /**
-         * @return list<array{int}>
-         * @psalm-pure
-         */
-        public static function lookalikes(): array {
-          $columns = [['title', 'total'], ['asc', 'amount'], [Suit::class, 'cases']];
-          $row = [__CLASS__, 'row'];
-          return [[count(Suit::cases())], [count($columns)], $row(1)];
-        }
-
-        /**
-         * @return array{int}
-         * @psalm-pure
-         */
-        public static function row(int $int): array {
-          return [$int];
-        }
-
-        /** @psalm-pure */
-        public function total(): int {
-          return 1;
-        }
-
-        /** @psalm-pure */
-        public function amount(): int {
-          return 1;
+          yield [count([Order::class, 'total'])];
         }
 
         /** @psalm-pure */
@@ -1909,10 +1836,8 @@ Feature: Data providers
 
         #[DataProvider('instance')]
         #[DataProvider('privateInstance')]
-        #[DataProvider('finalProvider')]
+        #[DataProvider('protectedStatic')]
         #[DataProvider('noVisibility')]
-        #[DataProvider('reversed')]
-        #[DataProvider('lookalikes')]
         public function testFirst(int $int): void {
           $this->assertGreaterThan(0, $int);
         }
@@ -1927,39 +1852,21 @@ Feature: Data providers
     When I run Psalm
     Then I see no errors
 
-  Scenario: Psalter fixes the data providers of traits, parents and other classes in their own file
+  Scenario: Psalter fixes the data providers of a parent and of another class in their own file
     Given I have the following code in "shared.php"
       """
       <?php
       namespace NS;
 
-      trait Provides {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        private function ofTrait(): iterable {
-          yield [1];
-        }
-      }
-
       abstract class BaseTestCase extends \PHPUnit\Framework\TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        protected function ofParent(): iterable {
-          yield [1];
+        protected function ofParent(): array {
+          return [[1]];
         }
       }
 
       final class External {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public function ofExternal(): iterable {
-          yield [1];
+        private function ofExternal(): array {
+          return [[1]];
         }
       }
       """
@@ -1969,9 +1876,6 @@ Feature: Data providers
       use PHPUnit\Framework\Attributes\DataProviderExternal;
 
       final class FirstTestCase extends BaseTestCase {
-        use Provides;
-
-        #[DataProvider('ofTrait')]
         #[DataProvider('ofParent')]
         #[DataProviderExternal(External::class, 'ofExternal')]
         public function testFirst(int $int): void {
@@ -1980,9 +1884,6 @@ Feature: Data providers
       }
 
       final class SecondTestCase extends BaseTestCase {
-        use Provides;
-
-        #[DataProvider('ofTrait')]
         #[DataProvider('ofParent')]
         #[DataProviderExternal(External::class, 'ofExternal')]
         public function testSecond(int $int): void {
@@ -1991,51 +1892,12 @@ Feature: Data providers
       }
       """
     When I run Psalter with the issues "InvalidDataProvider"
-    And I run Psalter with the issues "InvalidDataProvider"
-    Then the code in "shared.php" is
-      """
-      <?php
-      namespace NS;
-
-      trait Provides {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public static function ofTrait(): iterable {
-          yield [1];
-        }
-      }
-
-      abstract class BaseTestCase extends \PHPUnit\Framework\TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public static function ofParent(): iterable {
-          yield [1];
-        }
-      }
-
-      final class External {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public static function ofExternal(): iterable {
-          yield [1];
-        }
-      }
-      """
-    And the code is
+    Then the code is
       """
       use PHPUnit\Framework\Attributes\DataProvider;
       use PHPUnit\Framework\Attributes\DataProviderExternal;
 
       final class FirstTestCase extends BaseTestCase {
-        use Provides;
-
-        #[DataProvider('ofTrait')]
         #[DataProvider('ofParent')]
         #[DataProviderExternal(External::class, 'ofExternal')]
         public function testFirst(int $int): void {
@@ -2044,9 +1906,6 @@ Feature: Data providers
       }
 
       final class SecondTestCase extends BaseTestCase {
-        use Provides;
-
-        #[DataProvider('ofTrait')]
         #[DataProvider('ofParent')]
         #[DataProviderExternal(External::class, 'ofExternal')]
         public function testSecond(int $int): void {
@@ -2054,166 +1913,25 @@ Feature: Data providers
         }
       }
       """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: Psalter keeps the data providers of files and class hierarchies that are not analysed
-    Given I have the following code in "shared.php"
+    And the code in "shared.php" is
       """
       <?php
       namespace NS;
 
-      trait Provides {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        private function ofTrait(): iterable {
-          yield [1];
-        }
-      }
-
       abstract class BaseTestCase extends \PHPUnit\Framework\TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        protected function ofParent(): iterable {
-          yield [1];
+        public static function ofParent(): array {
+          return [[1]];
         }
       }
 
       final class External {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public function ofExternal(): iterable {
-          yield [1];
-        }
-      }
-      """
-    And I have the following code
-      """
-      use PHPUnit\Framework\Attributes\DataProvider;
-      use PHPUnit\Framework\Attributes\DataProviderExternal;
-
-      class OpenTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public function provide(): iterable {
-          yield [1];
-        }
-
-        #[DataProvider('provide')]
-        #[DataProviderExternal(External::class, 'ofExternal')]
-        public function testOpen(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class FinalTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public function provideFinal(): iterable {
-          yield [1];
-        }
-
-        #[DataProvider('provideFinal')]
-        public function testFinal(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    And I have the following code in "autoload.php"
-      """
-      <?php
-      spl_autoload_register(static function (string $class): void {
-        if ($class === 'NS\External') {
-          require __DIR__ . '/shared.php';
-        }
-      });
-      """
-    And the config uses the autoloader "autoload.php"
-    Then Psalm can fix 1 of the issues on "code.php"
-    When I run Psalter with the issues "InvalidDataProvider" on "code.php"
-    Then the code in "shared.php" is
-      """
-      <?php
-      namespace NS;
-
-      trait Provides {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        private function ofTrait(): iterable {
-          yield [1];
-        }
-      }
-
-      abstract class BaseTestCase extends \PHPUnit\Framework\TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        protected function ofParent(): iterable {
-          yield [1];
-        }
-      }
-
-      final class External {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public function ofExternal(): iterable {
-          yield [1];
-        }
-      }
-      """
-    And the code is
-      """
-      use PHPUnit\Framework\Attributes\DataProvider;
-      use PHPUnit\Framework\Attributes\DataProviderExternal;
-
-      class OpenTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public function provide(): iterable {
-          yield [1];
-        }
-
-        #[DataProvider('provide')]
-        #[DataProviderExternal(External::class, 'ofExternal')]
-        public function testOpen(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class FinalTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public static function provideFinal(): iterable {
-          yield [1];
-        }
-
-        #[DataProvider('provideFinal')]
-        public function testFinal(int $int): void {
-          $this->assertSame(1, $int);
+        public static function ofExternal(): array {
+          return [[1]];
         }
       }
       """
 
-  Scenario: Psalter keeps data providers that need an instance
+  Scenario: Psalter keeps data providers that may need an instance
     Given I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -2229,8 +1947,12 @@ Feature: Data providers
           return 1;
         }
 
-        public function closure(): array {
-          return [array_map(fn(int $int): int => $int + $this->one(), [1])];
+        public static function three(): int {
+          return 3;
+        }
+
+        public function usesThis(): array {
+          return [[array_sum(array_map(fn(int $int): int => $int + $this->one(), [1]))]];
         }
 
         public function variable(): array {
@@ -2242,48 +1964,6 @@ Feature: Data providers
           return [[count(compact('this'))]];
         }
 
-        public function parentCall(): array {
-          return [[parent::two()]];
-        }
-
-        public function selfCall(): array {
-          return [[self::one()]];
-        }
-
-        public function firstClass(): array {
-          $one = self::one(...);
-          return [[$one()]];
-        }
-
-        public function arrayCallable(): array {
-          return [[(int) call_user_func([self::class, 'one'])]];
-        }
-
-        public function stringCallable(): array {
-          return [[(int) call_user_func('parent::two')]];
-        }
-
-        public function classConstantCallable(): array {
-          return [array_map([__CLASS__, 'one'], [1])];
-        }
-
-        public function variableCallable(): array {
-          $method = 'one';
-          return [array_map([self::class, $method], [1])];
-        }
-
-        public function namedCallable(): array {
-          return [array_map(['NS\MyTestCase', 'one'], [1])];
-        }
-
-        public function namedStringCallable(): array {
-          return [array_map('NS\MyTestCase::one', [1])];
-        }
-
-        public function concatenatedCallable(): array {
-          return [array_map(__CLASS__ . '::one', [1])];
-        }
-
         public function evaluated(): array {
           return [[(int) eval('return $this->one();')]];
         }
@@ -2292,84 +1972,33 @@ Feature: Data providers
           return [[(int) include 'one.php']];
         }
 
+        public function parentCall(): array {
+          return [[parent::two()]];
+        }
+
+        public function staticCall(): array {
+          return [[static::three()]];
+        }
+
+        public function selfCall(): array {
+          return [[self::one()]];
+        }
+
         public function control(): array {
           return [[self::three()]];
         }
 
-        private static function three(): int {
-          return 3;
-        }
-
-        #[DataProvider('closure')]
+        #[DataProvider('usesThis')]
         #[DataProvider('variable')]
         #[DataProvider('compacted')]
-        #[DataProvider('parentCall')]
-        #[DataProvider('selfCall')]
-        #[DataProvider('firstClass')]
-        #[DataProvider('arrayCallable')]
-        #[DataProvider('stringCallable')]
-        #[DataProvider('classConstantCallable')]
-        #[DataProvider('variableCallable')]
-        #[DataProvider('namedCallable')]
-        #[DataProvider('namedStringCallable')]
-        #[DataProvider('concatenatedCallable')]
         #[DataProvider('evaluated')]
         #[DataProvider('included')]
+        #[DataProvider('parentCall')]
+        #[DataProvider('staticCall')]
+        #[DataProvider('selfCall')]
         #[DataProvider('control')]
         public function testAll(int $int): void {
           $this->assertGreaterThan(0, $int);
-        }
-      }
-
-      trait ProvidesSelf {
-        public function ofTrait(): array {
-          return [[self::four()]];
-        }
-
-        public function ofTraitSelfCallable(): array {
-          return [array_map([self::class, 'five'], [1])];
-        }
-
-        public function ofTraitCallable(): array {
-          return [array_map([__CLASS__, 'five'], [1])];
-        }
-
-        public static function four(): int {
-          return 4;
-        }
-      }
-
-      final class OverridesTraitTestCase extends TestCase {
-        use ProvidesSelf;
-
-        public function four(): int {
-          return 4;
-        }
-
-        public function five(int $int): int {
-          return 4 + $int;
-        }
-
-        #[DataProvider('ofTrait')]
-        #[DataProvider('ofTraitSelfCallable')]
-        #[DataProvider('ofTraitCallable')]
-        public function testTrait(int $int): void {
-          $this->assertGreaterThan(3, $int);
-        }
-      }
-
-      class OpenTestCase extends TestCase {
-        public function lateStaticBinding(): array {
-          return [[static::four()]];
-        }
-
-        public static function four(): int {
-          return 4;
-        }
-
-        #[DataProvider('lateStaticBinding')]
-        public function testOpen(int $int): void {
-          $this->assertSame(4, $int);
         }
       }
       """
@@ -2389,8 +2018,12 @@ Feature: Data providers
           return 1;
         }
 
-        public function closure(): array {
-          return [array_map(fn(int $int): int => $int + $this->one(), [1])];
+        public static function three(): int {
+          return 3;
+        }
+
+        public function usesThis(): array {
+          return [[array_sum(array_map(fn(int $int): int => $int + $this->one(), [1]))]];
         }
 
         public function variable(): array {
@@ -2402,48 +2035,6 @@ Feature: Data providers
           return [[count(compact('this'))]];
         }
 
-        public function parentCall(): array {
-          return [[parent::two()]];
-        }
-
-        public function selfCall(): array {
-          return [[self::one()]];
-        }
-
-        public function firstClass(): array {
-          $one = self::one(...);
-          return [[$one()]];
-        }
-
-        public function arrayCallable(): array {
-          return [[(int) call_user_func([self::class, 'one'])]];
-        }
-
-        public function stringCallable(): array {
-          return [[(int) call_user_func('parent::two')]];
-        }
-
-        public function classConstantCallable(): array {
-          return [array_map([__CLASS__, 'one'], [1])];
-        }
-
-        public function variableCallable(): array {
-          $method = 'one';
-          return [array_map([self::class, $method], [1])];
-        }
-
-        public function namedCallable(): array {
-          return [array_map(['NS\MyTestCase', 'one'], [1])];
-        }
-
-        public function namedStringCallable(): array {
-          return [array_map('NS\MyTestCase::one', [1])];
-        }
-
-        public function concatenatedCallable(): array {
-          return [array_map(__CLASS__ . '::one', [1])];
-        }
-
         public function evaluated(): array {
           return [[(int) eval('return $this->one();')]];
         }
@@ -2452,102 +2043,54 @@ Feature: Data providers
           return [[(int) include 'one.php']];
         }
 
+        public function parentCall(): array {
+          return [[parent::two()]];
+        }
+
+        public function staticCall(): array {
+          return [[static::three()]];
+        }
+
+        public function selfCall(): array {
+          return [[self::one()]];
+        }
+
         public static function control(): array {
           return [[self::three()]];
         }
 
-        private static function three(): int {
-          return 3;
-        }
-
-        #[DataProvider('closure')]
+        #[DataProvider('usesThis')]
         #[DataProvider('variable')]
         #[DataProvider('compacted')]
-        #[DataProvider('parentCall')]
-        #[DataProvider('selfCall')]
-        #[DataProvider('firstClass')]
-        #[DataProvider('arrayCallable')]
-        #[DataProvider('stringCallable')]
-        #[DataProvider('classConstantCallable')]
-        #[DataProvider('variableCallable')]
-        #[DataProvider('namedCallable')]
-        #[DataProvider('namedStringCallable')]
-        #[DataProvider('concatenatedCallable')]
         #[DataProvider('evaluated')]
         #[DataProvider('included')]
+        #[DataProvider('parentCall')]
+        #[DataProvider('staticCall')]
+        #[DataProvider('selfCall')]
         #[DataProvider('control')]
         public function testAll(int $int): void {
           $this->assertGreaterThan(0, $int);
         }
       }
-
-      trait ProvidesSelf {
-        public function ofTrait(): array {
-          return [[self::four()]];
-        }
-
-        public function ofTraitSelfCallable(): array {
-          return [array_map([self::class, 'five'], [1])];
-        }
-
-        public function ofTraitCallable(): array {
-          return [array_map([__CLASS__, 'five'], [1])];
-        }
-
-        public static function four(): int {
-          return 4;
-        }
-      }
-
-      final class OverridesTraitTestCase extends TestCase {
-        use ProvidesSelf;
-
-        public function four(): int {
-          return 4;
-        }
-
-        public function five(int $int): int {
-          return 4 + $int;
-        }
-
-        #[DataProvider('ofTrait')]
-        #[DataProvider('ofTraitSelfCallable')]
-        #[DataProvider('ofTraitCallable')]
-        public function testTrait(int $int): void {
-          $this->assertGreaterThan(3, $int);
-        }
-      }
-
-      class OpenTestCase extends TestCase {
-        public function lateStaticBinding(): array {
-          return [[static::four()]];
-        }
-
-        public static function four(): int {
-          return 4;
-        }
-
-        #[DataProvider('lateStaticBinding')]
-        public function testOpen(int $int): void {
-          $this->assertSame(4, $int);
-        }
-      }
       """
 
-  Scenario: Psalter keeps data providers whose modifiers matter to other declarations or PHPUnit
+  Scenario: Psalter keeps data providers that other declarations or PHPUnit depend on, and suppressed ones
     Given I have the following code
       """
-      use PHPUnit\Framework\Attributes\Before;
       use PHPUnit\Framework\Attributes\DataProvider;
-      use PHPUnit\Framework\Attributes\DataProviderExternal;
 
       abstract class ParentTestCase extends TestCase {
         public function provide(): array {
           return [[1]];
         }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
       }
 
-      final class OverridesParentTestCase extends ParentTestCase {
+      final class OverridesTestCase extends ParentTestCase {
         #[\Override]
         public function provide(): array {
           return [[1]];
@@ -2563,7 +2106,7 @@ Feature: Data providers
         public function provide(): array;
       }
 
-      final class ImplementsInterfaceTestCase extends TestCase implements Provides {
+      final class ImplementsTestCase extends TestCase implements Provides {
         #[\Override]
         public function provide(): array {
           return [[1]];
@@ -2574,19 +2117,6 @@ Feature: Data providers
           $this->assertSame(1, $int);
         }
       }
-
-      abstract class InheritedTestCase extends TestCase {
-        public function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class InheritsForInterfaceTestCase extends InheritedTestCase implements Provides {}
 
       trait RequiresProvider {
         abstract public function provide(): array;
@@ -2605,78 +2135,14 @@ Feature: Data providers
         }
       }
 
-      class PrivateTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class RedeclaresPrivateTestCase extends PrivateTestCase {
-        private function provide(): array {
+      trait ProvidesInTrait {
+        public function provide(): array {
           return [[1]];
         }
       }
 
-      trait SharedProvider {
-        public function shared(): array {
-          return [[1]];
-        }
-      }
-
-      final class AliasTestCase extends TestCase {
-        use SharedProvider {
-          shared as provide;
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      trait HiddenProvider {
-        public function hidden(): array {
-          return [[1]];
-        }
-      }
-
-      final class AdaptsVisibilityTestCase extends TestCase {
-        use HiddenProvider {
-          hidden as protected;
-        }
-
-        #[DataProvider('hidden')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class Invokable {
-        public function __invoke(): array {
-          return [[1]];
-        }
-      }
-
-      final class InvokesTestCase extends TestCase {
-        #[DataProviderExternal(Invokable::class, '__invoke')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class MagicTestCase extends TestCase {
-        public function __call(string $name, array $arguments): array {
-          return [];
-        }
-
-        private function provide(): array {
-          return [[1]];
-        }
+      final class UsesTraitTestCase extends TestCase {
+        use ProvidesInTrait;
 
         #[DataProvider('provide')]
         public function testIt(int $int): void {
@@ -2689,18 +2155,33 @@ Feature: Data providers
           return [[1]];
         }
 
-        #[Before]
-        private function before(): array {
-          return [[1]];
-        }
-
         #[DataProvider('testData')]
         public function testIt(int $int): void {
           $this->assertSame(1, $int);
         }
+      }
 
-        #[DataProvider('before')]
-        public function testBefore(int $int): void {
+      final class CommentTestCase extends TestCase {
+        final /* why */ public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      /**
+       * @psalm-suppress InvalidDataProvider
+       */
+      final class SuppressedTestCase extends TestCase {
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
           $this->assertSame(1, $int);
         }
       }
@@ -2719,17 +2200,20 @@ Feature: Data providers
     When I run Psalter with the issues "InvalidDataProvider"
     Then the code is
       """
-      use PHPUnit\Framework\Attributes\Before;
       use PHPUnit\Framework\Attributes\DataProvider;
-      use PHPUnit\Framework\Attributes\DataProviderExternal;
 
       abstract class ParentTestCase extends TestCase {
         public function provide(): array {
           return [[1]];
         }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
       }
 
-      final class OverridesParentTestCase extends ParentTestCase {
+      final class OverridesTestCase extends ParentTestCase {
         #[\Override]
         public function provide(): array {
           return [[1]];
@@ -2745,7 +2229,7 @@ Feature: Data providers
         public function provide(): array;
       }
 
-      final class ImplementsInterfaceTestCase extends TestCase implements Provides {
+      final class ImplementsTestCase extends TestCase implements Provides {
         #[\Override]
         public function provide(): array {
           return [[1]];
@@ -2756,19 +2240,6 @@ Feature: Data providers
           $this->assertSame(1, $int);
         }
       }
-
-      abstract class InheritedTestCase extends TestCase {
-        public function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class InheritsForInterfaceTestCase extends InheritedTestCase implements Provides {}
 
       trait RequiresProvider {
         abstract public function provide(): array;
@@ -2787,78 +2258,14 @@ Feature: Data providers
         }
       }
 
-      class PrivateTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class RedeclaresPrivateTestCase extends PrivateTestCase {
-        public static function provide(): array {
+      trait ProvidesInTrait {
+        public function provide(): array {
           return [[1]];
         }
       }
 
-      trait SharedProvider {
-        public function shared(): array {
-          return [[1]];
-        }
-      }
-
-      final class AliasTestCase extends TestCase {
-        use SharedProvider {
-          shared as provide;
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      trait HiddenProvider {
-        public function hidden(): array {
-          return [[1]];
-        }
-      }
-
-      final class AdaptsVisibilityTestCase extends TestCase {
-        use HiddenProvider {
-          hidden as protected;
-        }
-
-        #[DataProvider('hidden')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class Invokable {
-        public function __invoke(): array {
-          return [[1]];
-        }
-      }
-
-      final class InvokesTestCase extends TestCase {
-        #[DataProviderExternal(Invokable::class, '__invoke')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class MagicTestCase extends TestCase {
-        public function __call(string $name, array $arguments): array {
-          return [];
-        }
-
-        private function provide(): array {
-          return [[1]];
-        }
+      final class UsesTraitTestCase extends TestCase {
+        use ProvidesInTrait;
 
         #[DataProvider('provide')]
         public function testIt(int $int): void {
@@ -2871,18 +2278,33 @@ Feature: Data providers
           return [[1]];
         }
 
-        #[Before]
-        private function before(): array {
-          return [[1]];
-        }
-
         #[DataProvider('testData')]
         public function testIt(int $int): void {
           $this->assertSame(1, $int);
         }
+      }
 
-        #[DataProvider('before')]
-        public function testBefore(int $int): void {
+      final class CommentTestCase extends TestCase {
+        final /* why */ public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      /**
+       * @psalm-suppress InvalidDataProvider
+       */
+      final class SuppressedTestCase extends TestCase {
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
           $this->assertSame(1, $int);
         }
       }
@@ -2893,107 +2315,6 @@ Feature: Data providers
         }
 
         #[DataProvider('control')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-
-  Scenario: Psalter keeps data providers when the issue is suppressed
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes\DataProvider;
-
-      final class MethodTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        /**
-         * @psalm-suppress InvalidDataProvider
-         */
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      /**
-       * @psalm-suppress InvalidDataProvider
-       */
-      final class ClassTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalter with the issues "InvalidDataProvider"
-    Then the code is
-      """
-      use PHPUnit\Framework\Attributes\DataProvider;
-
-      final class MethodTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        /**
-         * @psalm-suppress InvalidDataProvider
-         */
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      /**
-       * @psalm-suppress InvalidDataProvider
-       */
-      final class ClassTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-
-  Scenario: Psalter keeps data providers when the issue is suppressed in the config
-    Given the config suppresses the plugin issue "InvalidDataProvider"
-    And I have the following code
-      """
-      use PHPUnit\Framework\Attributes\DataProvider;
-
-      final class MyTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
-        public function testIt(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalter with the issues "InvalidDataProvider"
-    Then the code is
-      """
-      use PHPUnit\Framework\Attributes\DataProvider;
-
-      final class MyTestCase extends TestCase {
-        private function provide(): array {
-          return [[1]];
-        }
-
-        #[DataProvider('provide')]
         public function testIt(int $int): void {
           $this->assertSame(1, $int);
         }

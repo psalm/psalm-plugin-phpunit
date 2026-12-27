@@ -62,7 +62,7 @@ public static function refunds(): array
 public function testRefund(int $cents): void {}
 ```
 
-Psalter makes a provider `public static`, also one of a trait, a parent or another class. It keeps a provider that needs an instance, or whose modifiers matter to another declaration of the method.
+Psalter makes a provider `public static`, also one of a parent or another class. It keeps providers that may need an instance, override a method or are overridden, and those of traits.
 
 ```bash
 vendor/bin/psalter --issues=InvalidDataProvider
@@ -110,7 +110,7 @@ self::assertSame(3, count($items)); // UnspecificCountAssertion
 self::assertEquals(1, $int); // UnspecificEqualsAssertion
 ```
 
-Psalter fixes them, except count comparisons that `assertCount()` may not be equivalent to.
+Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`, and not in traits.
 
 ```bash
 vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion
@@ -118,7 +118,8 @@ vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,U
 
 ```php
 self::assertCount(3, $items); // fixed
-self::assertSame(3, count($mixed)); // not fixed, assertCount() accepts more types than count()
+self::assertSame(3, count($mixed)); // not fixed, may not be countable
+self::assertSame(count($items), 3); // not fixed, other argument order
 ```
 
 ### Mocks and doubles
@@ -150,7 +151,7 @@ final class OrderTest extends DatabaseTestCase
 }
 ```
 
-Psalter adds the call last in `tearDown()` and `tearDownAfterClass()`, first in the other hooks. It keeps trait methods, and tear down hooks that may end early.
+Psalter adds the call last in `tearDown()` and `tearDownAfterClass()`, first in the other hooks. It keeps trait methods, and tear down hooks with a `return`, `throw`, `exit` or `goto`.
 
 ```bash
 vendor/bin/psalter --issues=MissingParentCall

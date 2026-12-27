@@ -8,6 +8,9 @@ use PhpParser\Node;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor;
+use PhpParser\NodeVisitorAbstract;
 
 /**
  * The template methods of PHPUnit\Framework\TestCase that set up and tear down the fixture of a test.
@@ -34,15 +37,41 @@ final class FixtureMethods
      */
     public static function callsParent(array $stmts, string $methodNameLc, \Closure $isParent): bool
     {
-        return NodeSearch::contains(
-            $stmts,
-            static fn(Node $node): bool => $node instanceof StaticCall
-                && $node->class instanceof Name
-                && $node->name instanceof Identifier
-                && $node->name->toLowerString() === $methodNameLc
-                && !$node->isFirstClassCallable()
-                && $isParent($node->class),
-            inClosures: false,
-        );
+        $visitor = new class ($methodNameLc, $isParent) extends NodeVisitorAbstract {
+            public bool $found = false;
+
+            /** @param \Closure(Name): bool $isParent */
+            public function __construct(
+                private readonly string $methodNameLc,
+                private readonly \Closure $isParent,
+            ) {}
+
+            #[\Override]
+            public function enterNode(Node $node)
+            {
+                if ($node instanceof Node\FunctionLike || $node instanceof Node\Stmt\ClassLike) {
+                    return NodeVisitor::DONT_TRAVERSE_CHILDREN;
+                }
+
+                if (
+                    $node instanceof StaticCall
+                    && $node->class instanceof Name
+                    && $node->name instanceof Identifier
+                    && $node->name->toLowerString() === $this->methodNameLc
+                    && !$node->isFirstClassCallable()
+                    && ($this->isParent)($node->class)
+                ) {
+                    $this->found = true;
+
+                    return NodeVisitor::STOP_TRAVERSAL;
+                }
+
+                return null;
+            }
+        };
+
+        (new NodeTraverser($visitor))->traverse($stmts);
+
+        return $visitor->found;
     }
 }

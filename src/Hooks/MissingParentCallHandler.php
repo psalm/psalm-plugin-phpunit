@@ -7,6 +7,7 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 use PhpParser\Node\Name;
 use Psalm\Codebase;
 use Psalm\IssueBuffer;
+use Psalm\PhpUnitPlugin\Fix\ParentCallFix;
 use Psalm\PhpUnitPlugin\FixtureMethods;
 use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Suppressions;
@@ -95,12 +96,9 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
                 $storage,
                 $source,
             );
-            $code = $codebase->getFileContents($source->getFilePath());
-            $parentMethod = $codebase->methods->getStorage($parentId);
-            // The parent of a trait method differs by class
             $fix = $declaringStorage->is_trait
                 ? null
-                : ParentCallFixHandler::fix($code, $classNode, $method, $methodStorage, $parentMethod);
+                : ParentCallFix::of($codebase->getFileContents($source->getFilePath()), $method);
             if ($fix !== null && $codebase->shouldFixIssue($issue, $suppressedIssues)) {
                 $event->setFileReplacements([...$event->getFileReplacements(), $fix]);
             } else {
