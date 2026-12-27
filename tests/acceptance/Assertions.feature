@@ -255,7 +255,6 @@ Feature: Assertions
           $this->assertSame($int, count($lines));
           $this->assertNotSame(count($lines), 2);
           $this->assertEquals(count($lines), 2);
-          $this->assertNotSame(count($lines), -1);
           $this->assertSame(count($lines), $collection->count());
         }
       }
@@ -268,8 +267,7 @@ Feature: Assertions
       | UnspecificCountAssertion  | Use assertCount() instead of assertSame(..., count(...))                         | 19   |
       | UnspecificCountAssertion  | Use assertNotCount() instead of assertNotSame(count(...), ...)                   | 20   |
       | UnspecificCountAssertion  | Use assertCount() instead of assertEquals(count(...), ...)                       | 21   |
-      | UnspecificCountAssertion  | Use assertNotCount() instead of assertNotSame(count(...), ...)                   | 22   |
-      | UnspecificCountAssertion  | Use assertCount() instead of assertSame(count(...), ...)                         | 23   |
+      | UnspecificCountAssertion  | Use assertCount() instead of assertSame(..., count(...))                         | 22   |
     And I see no other errors
 
   Scenario: assertEquals with different, mixed, nullable or non-scalar arguments is not reported

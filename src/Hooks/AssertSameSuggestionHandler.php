@@ -9,7 +9,6 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
-use PhpParser\Node\Expr\UnaryMinus;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Scalar\Int_;
 use Psalm\CodeLocation;
@@ -66,8 +65,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         // In assertSame(count($items), $n) the count() call is the expected value.
         $swapped = self::literalName($expected) === null
             && (self::literalName($actual) !== null
-                || ((self::isIntLiteral($actual) || AssertCall::isCount($actual, $event))
-                    && AssertCall::isCount($expected, $event)));
+                || ($actual instanceof Int_ && AssertCall::isCount($expected, $event)));
         if ($swapped) {
             [$expected, $actual] = [$actual, $expected];
         }
@@ -154,14 +152,6 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         $name = $expr instanceof ConstFetch ? \strtolower($expr->name->toString()) : null;
 
         return \in_array($name, ['null', 'true', 'false'], true) ? $name : null;
-    }
-
-    /**
-     * @psalm-mutation-free
-     */
-    private static function isIntLiteral(Expr $expr): bool
-    {
-        return ($expr instanceof UnaryMinus ? $expr->expr : $expr) instanceof Int_;
     }
 
     /**
