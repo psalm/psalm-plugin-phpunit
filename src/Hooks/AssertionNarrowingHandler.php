@@ -4,6 +4,7 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 
 use PhpParser\Node;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\CallLike;
@@ -11,6 +12,7 @@ use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticPropertyFetch;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\NodeFinder;
+use Psalm\Context;
 use Psalm\Internal\Analyzer\Statements\Expression\ExpressionIdentifier;
 use Psalm\Internal\Analyzer\StatementsAnalyzer;
 use Psalm\Node\Expr\VirtualArrayDimFetch;
@@ -166,7 +168,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         $context = $event->getContext();
         $newTypes = [];
         foreach ($assertions as [$expr, $rules, $nullPasses]) {
-            $varId = self::hasKnownOffsets($expr, $nullPasses, $source) && !self::mayChangeLater($expr, $args)
+            $varId = self::hasKnownOffsets($expr, $nullPasses, $source) && !self::mayChangeLater($expr, $args, $context)
                 ? self::varId($expr, $context->self, $source)
                 : null;
             if ($varId === null) {
@@ -224,28 +226,31 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
      *
      * @param array<Arg> $args
      */
-    private static function mayChangeLater(Expr $expr, array $args): bool
+    private static function mayChangeLater(Expr $expr, array $args, Context $context): bool
     {
         if ($expr instanceof VirtualArrayDimFetch) {
-            return self::mayChangeLater($expr->var, $args)
-                || ($expr->dim !== null && self::mayChangeLater($expr->dim, $args));
+            return self::mayChangeLater($expr->var, $args, $context)
+                || ($expr->dim !== null && self::mayChangeLater($expr->dim, $args, $context));
         }
 
         while ($args !== [] && \array_shift($args)->value !== $expr);
 
         $finder = new NodeFinder();
-        $readsProperty = $finder->findFirst(
+        $isShared = $finder->findFirst(
             $expr,
             static fn(Node $node): bool => $node instanceof PropertyFetch || $node instanceof StaticPropertyFetch,
         ) !== null;
+        $references = $context->references_in_scope + \array_flip($context->references_in_scope)
+            + $context->references_to_external_scope;
         $variables = [];
         foreach ($finder->findInstanceOf($expr, Variable::class) as $variable) {
             if (\is_string($variable->name)) {
                 $variables[$variable->name] = true;
+                $isShared = $isShared || isset($references['$' . $variable->name]);
             }
         }
 
-        return $finder->findFirst($args, static function (Node $node) use ($expr, $readsProperty, $variables): bool {
+        return $finder->findFirst($args, static function (Node $node) use ($expr, $isShared, $variables): bool {
             if (!$node instanceof CallLike) {
                 return $node instanceof Expr\Assign
                     || $node instanceof Expr\AssignOp
@@ -253,10 +258,11 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                     || $node instanceof Expr\PreInc
                     || $node instanceof Expr\PreDec
                     || $node instanceof Expr\PostInc
-                    || $node instanceof Expr\PostDec;
+                    || $node instanceof Expr\PostDec
+                    || ($node instanceof ArrayItem && $node->byRef);
             }
 
-            // Any call may change a property, others only what they get: by reference, or an ArrayAccess
+            // Any call may change a property or a reference, others only what they get: by reference, or an ArrayAccess
             $changed = $expr instanceof ArrayDimFetch
                 && ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall)
                 ? [$node->var]
@@ -277,18 +283,17 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                 }
             }
 
-            return $readsProperty;
+            return $isShared;
         }) !== null;
     }
 
     /**
-     * Psalm adds a narrowed offset to the arrays it is read from. They may not have it if the key is one of several
-     * literals, or if null passes the assertion, as a missing offset reads as null.
+     * Psalm adds a narrowed offset to the arrays it is read from, which is wrong for a key that is one of several
+     * literals. Where null passes the assertion, the offset may be missing (it reads as null) unless a shape has it.
      */
     private static function hasKnownOffsets(Expr $expr, bool $nullPasses, StatementsAnalyzer $source): bool
     {
         $types = $source->getNodeTypeProvider();
-        $asserted = $expr;
         // The key of assertArrayHasKey() is the one asserted to exist
         $expr = $expr instanceof VirtualArrayDimFetch ? $expr->var : $expr;
         for (; $expr instanceof ArrayDimFetch || $expr instanceof PropertyFetch; $expr = $expr->var) {
@@ -302,26 +307,25 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                 return false;
             }
 
-            if (!$key->allLiterals()) {
+            if (!$nullPasses) {
+                if ($key->allLiterals() && !$key->isSingleAtomic()) {
+                    return false;
+                }
+
                 continue;
             }
 
-            if (!$key->isSingleAtomic()) {
-                return false;
-            }
-
             $offset = match (true) {
+                !$key->isSingleAtomic() => null,
                 $key->isSingleStringLiteral() => $key->getSingleStringLiteral()->value,
                 $key->isSingleIntLiteral() => $key->getSingleIntLiteral()->value,
                 default => null,
             };
-            foreach ($nullPasses ? $array->getAtomicTypes() : [] as $atomic) {
+            foreach ($array->getAtomicTypes() as $atomic) {
                 $property = $atomic instanceof TKeyedArray && $offset !== null
                     ? $atomic->properties[$offset] ?? null
                     : null;
-                // Psalm leaves a generic array as it is, but not the arrays that hold it
-                $isKept = $atomic instanceof TNull || ($atomic instanceof TArray && $expr === $asserted);
-                if (!$isKept && ($property === null || $property->possibly_undefined)) {
+                if ($property === null || $property->possibly_undefined) {
                     return false;
                 }
             }
@@ -396,8 +400,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             }
         }
 
-        // Null passes, but Psalm leaves the arrays of an empty offset as they are
-        return [[$actual[0], [new Empty_()], false]];
+        return [[$actual[0], [new Empty_()], true]];
     }
 
     /**

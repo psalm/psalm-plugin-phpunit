@@ -357,6 +357,9 @@ Feature: AssertionNarrowing
          * @param list<string> $empty
          * @param list<array{id: int}> $rows
          * @param array{o: int, ...<string, int>} $open
+         * @param array<string, 'a'|'b'> $map
+         * @param array<string, string> $texts
+         * @param array{k: 'a'|'b'} $required
          */
         public function testMissing(
           array $less,
@@ -367,6 +370,10 @@ Feature: AssertionNarrowing
           array $empty,
           array $rows,
           array $open,
+          array $map,
+          array $texts,
+          array $required,
+          string $key,
         ): void {
           self::assertLessThan(5, $less[1]);
           self::assertGreaterThanOrEqual(0, $atLeast[1]);
@@ -376,6 +383,9 @@ Feature: AssertionNarrowing
           self::assertEmpty($empty[1]);
           self::assertLessThanOrEqual(5, $rows[0]['id']);
           self::assertLessThan(5, $open['k']);
+          self::assertNotSame('a', $map[$key]);
+          self::assertEmpty($texts['maybe']);
+          self::assertNotSame('a', $required['k']);
           /** @psalm-check-type-exact $less = list<int> */
           /** @psalm-check-type-exact $atLeast = list<int> */
           /** @psalm-check-type-exact $notSame = list<'a'|'b'> */
@@ -384,6 +394,15 @@ Feature: AssertionNarrowing
           /** @psalm-check-type-exact $empty = list<string> */
           /** @psalm-check-type-exact $rows = list<array{id: int}> */
           /** @psalm-check-type-exact $open = array{o: int, ...<string, int>} */
+          /** @psalm-check-type-exact $map = array<string, 'a'|'b'> */
+          /** @psalm-check-type-exact $texts = array<string, string> */
+          /** @psalm-check-type-exact $required = array{k: 'b'} */
+          if ($map[$key] === 'b') {
+            echo 'b';
+          }
+          if ($texts['maybe'] === '') {
+            echo 'empty';
+          }
         }
       }
       """
@@ -659,13 +678,18 @@ Feature: AssertionNarrowing
          * @param list<int> $popped
          * @param array{r: list<int>} $row
          * @param array<string, int> $keyed
+         * @param list<int> $aliased
+         * @param list<int> $spread
          */
-        public function testCalls(array $cleared, array $popped, array $row, array $keyed, string $key, Bag $bag): void {
+        public function testCalls(array $cleared, array $popped, array $row, array $keyed, string $key, Bag $bag, array $aliased, array $spread): void {
+          $alias = &$aliased;
           self::assertCount(1, $cleared, self::clear($cleared));
           self::assertCount(1, $popped, (string) \array_pop($popped));
           self::assertCount(1, $row['r'], (string) \array_pop($row['r']));
           self::assertArrayHasKey($key, $keyed, self::rename($key));
           self::assertCount(1, $bag->items, $bag->pop());
+          self::assertCount(1, $aliased, self::clear($alias));
+          self::assertCount(1, $spread, self::clear(...[&$spread]));
           self::assertCount(1, $this->queue, $this->pop());
           self::assertCount(1, self::$shared, $this->pop());
           $items = $bag->items;
@@ -676,6 +700,8 @@ Feature: AssertionNarrowing
           /** @psalm-check-type-exact $row = array{r: list<int>} */
           /** @psalm-check-type-exact $keyed = array<string, int> */
           /** @psalm-check-type-exact $items = list<int> */
+          /** @psalm-check-type-exact $aliased = list<int> */
+          /** @psalm-check-type-exact $spread = list<int> */
           /** @psalm-check-type-exact $queue = list<int> */
           /** @psalm-check-type-exact $shared = list<int> */
         }
