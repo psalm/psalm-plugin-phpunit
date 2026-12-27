@@ -5,12 +5,16 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
+use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\NullsafeMethodCall;
+use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticPropertyFetch;
 use PhpParser\Node\Expr\Variable;
 use Psalm\Internal\Analyzer\Statements\Expression\ExpressionIdentifier;
 use Psalm\Internal\Analyzer\StatementsAnalyzer;
 use Psalm\Node\Expr\VirtualArrayDimFetch;
+use Psalm\Node\Expr\VirtualPropertyFetch;
 use Psalm\PhpUnitPlugin\PhpUnit\AssertCall;
 use Psalm\Plugin\EventHandler\AfterCodebasePopulatedInterface;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
@@ -62,6 +66,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         'assertcount' => true,
         'assertnotcount' => true,
         'assertempty' => true,
+        'assertsame' => true,
         'assertnotsame' => true,
         'assertcontains' => true,
         'assertcontainsequals' => true,
@@ -122,6 +127,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             'assertcount' => self::count($first, $second, false),
             'assertnotcount' => self::count($first, $second, true),
             'assertempty' => self::empty($first),
+            'assertsame' => self::same($first, $second[0]),
             'assertnotsame' => self::notSame($first, $second),
             'assertcontains' => self::contains($first, $second),
             'assertcontainsequals' => self::notEmpty($second),
@@ -291,6 +297,58 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         }
 
         return [[$actual[0], new Empty_(), true]];
+    }
+
+    /**
+     * An actual value that isn't null has not stopped at any `?->`, so none of their objects is null
+     *
+     * @param array{Expr, Union} $expected
+     * @return list<array{Expr, Assertion, bool}>
+     */
+    private static function same(array $expected, Expr $actual): array
+    {
+        foreach ($expected[1]->getAtomicTypes() as $atomic) {
+            // Any other type may hold null: mixed, void or a template
+            if (!$atomic instanceof Scalar
+                && !$atomic instanceof TArray
+                && !$atomic instanceof TKeyedArray
+                && !$atomic instanceof TNamedObject
+            ) {
+                return [];
+            }
+        }
+
+        $assertions = [];
+        $isCalled = false;
+        while ($actual instanceof PropertyFetch
+            || $actual instanceof NullsafePropertyFetch
+            || $actual instanceof MethodCall
+            || $actual instanceof NullsafeMethodCall
+            || $actual instanceof ArrayDimFetch
+        ) {
+            $isCalled = $isCalled || $actual instanceof MethodCall || $actual instanceof NullsafeMethodCall;
+            // A method may set the property its object was read from to null
+            if (($actual instanceof NullsafePropertyFetch || $actual instanceof NullsafeMethodCall)
+                && (!$isCalled || $actual->var instanceof Variable)
+            ) {
+                $assertions[] = [self::withoutNullsafe($actual->var), new IsNotIdentical(new TNull()), false];
+            }
+
+            $actual = $actual->var;
+        }
+
+        // From the start of the chain: narrowing an object forgets what is known of its properties
+        return \array_reverse($assertions);
+    }
+
+    /**
+     * `$a->b` for `$a?->b`: the same property once `$a` is known not to be null
+     */
+    private static function withoutNullsafe(Expr $expr): Expr
+    {
+        return $expr instanceof PropertyFetch || $expr instanceof NullsafePropertyFetch
+            ? new VirtualPropertyFetch(self::withoutNullsafe($expr->var), $expr->name, $expr->getAttributes())
+            : $expr;
     }
 
     /**
