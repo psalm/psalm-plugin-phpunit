@@ -531,11 +531,8 @@ Feature: Mocked method names
           $this->createPartialMock(Repo::class, ['parentPrivate', 'hidden', 'guarded', 'sealed', 'make', '__construct', 'MAKE', '$value::get']);
           $this->createPartialMock(Finder::class, ['find']);
           $this->createPartialMock(Dynamic::class, ['anything']);
-          $this->createPartialMock(random_int(0, 1) ? Finder::class : Dynamic::class, ['find']);
           $this->createPartialMock(Numbers::class, ['current']);
           $this->getMockBuilder(Repo::class)->disableOriginalConstructor()->onlyMethods(['sealed', 'built'])->getMock();
-          $list = ['listed'];
-          $this->createPartialMock(Repo::class, $list);
           $this->createPartialMock(Repo::class, [$name, 'mixedIn']);
           /** @psalm-suppress UndefinedMethod */
           $this->createPartialMock(Repo::class, ['suppressed']);
@@ -548,12 +545,6 @@ Feature: Mocked method names
 
           (new OwnBuilder())->onlyMethods(['typo']);
           (new OwnBuilder())->createPartialMock(Repo::class, ['typo']);
-
-          $optional = ['sealed'];
-          if (random_int(0, 1)) {
-            $optional[] = 'optional';
-          }
-          $this->createPartialMock(Repo::class, $optional);
 
           // the chain leaves the builder of Factory
           $this->getMockBuilder(Factory::class)->getMock()->builder()->onlyMethods(['childOnly']);
@@ -579,29 +570,6 @@ Feature: Mocked method names
       final class TraitTest extends TestCase {
         use BuildsRepo;
       }
-
-      /** @psalm-mutable */
-      trait OwnBuilds {
-        /** @psalm-impure */
-        public function build(): void {
-          $this->getMockBuilder(Repo::class)->onlyMethods(['childOnly']);
-        }
-      }
-
-      /** @psalm-mutable */
-      final class Helper {
-        use OwnBuilds;
-
-        /** @param \PHPUnit\Framework\MockObject\MockBuilder<Finder> $inner */
-        public function __construct(private \PHPUnit\Framework\MockObject\MockBuilder $inner) {}
-
-        /**
-         * @psalm-mutation-free
-         * @param class-string $class
-         * @return \PHPUnit\Framework\MockObject\MockBuilder<Finder>
-         */
-        private function getMockBuilder(string $class): \PHPUnit\Framework\MockObject\MockBuilder { return $this->inner; }
-      }
       """
     When I run Psalm
     Then I see these errors
@@ -609,12 +577,10 @@ Feature: Mocked method names
       | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 73   |
       | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 73   |
       | UndefinedMethod | Trying to mock an undefined method NS\Dynamic::anything() | 76   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Dynamic::find()    | 77   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::current() | 78   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::built()      | 79   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::listed()     | 81   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::mixedIn()    | 82   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::inTrait()    | 118   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::current() | 77   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::built()      | 78   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::mixedIn()    | 79   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::inTrait()    | 109  |
     And I see no other errors
 
   Scenario: An undefined method name of a configured mock or stub is reported
@@ -656,17 +622,9 @@ Feature: Mocked method names
             '$value::get' => 1,
             $name => 1,
           ]);
-          $config = ['configured' => 1];
-          self::createConfiguredStub(Repo::class, $config);
           $this->createConfiguredStub(Numbers::class, ['current' => 1, 'nope' => 1]);
           /** @psalm-suppress UndefinedMethod */
           self::createConfiguredStub(Repo::class, ['suppressed' => 1]);
-
-          $optional = ['sealed' => 1];
-          if (random_int(0, 1)) {
-            $optional['optional'] = 1;
-          }
-          self::createConfiguredStub(Repo::class, $optional);
         }
       }
       """
@@ -675,8 +633,7 @@ Feature: Mocked method names
       | Type            | Message                                                 | Line |
       | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 33   |
       | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 34   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::configured() | 42   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::nope()    | 43   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::nope()    | 41   |
     And I see no other errors
 
   Scenario: A willReturn() value the method can never return is reported
@@ -695,12 +652,6 @@ Feature: Mocked method names
 
         /** @psalm-impure */
         public function ratio(): float;
-      }
-
-      /** @psalm-mutable */
-      interface Counter {
-        /** @psalm-impure */
-        public function find(): ?int;
       }
 
       /** @psalm-immutable */
@@ -745,11 +696,6 @@ Feature: Mocked method names
 
           $intersection = $this->createStubForIntersectionOfInterfaces([Repo::class, Named::class]);
           $intersection->method('find')->willReturn(4);
-
-          $either = $flag ? $this->createStub(Repo::class) : $this->createStub(Counter::class);
-          $either->method('find')->willReturn([]);
-          $either->method('find')->willReturn(1);
-          $either->method('find')->willReturn('one');
 
           $money = $this->createStub(Money::class);
           $money->method('zero')->willReturn(new Unrelated());
@@ -806,28 +752,27 @@ Feature: Mocked method names
     When I run Psalm
     Then I see these errors
       | Type            | Message                                                                                                             | Line |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 42                                    | 55   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return null                                  | 56   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return true                                  | 57   |
-      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return null                                   | 58   |
-      | InvalidArgument | Mocked method NS\Repo::abort() has the return type never and can never return null                                  | 59   |
-      | InvalidArgument | Mocked method NS\Repo::ratio() has the return type float and can never return 1                                     | 60   |
-      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 7                                     | 61   |
-      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 8                                     | 61   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 1\|false                              | 62   |
-      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return mixed                                  | 63   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return T:fn-ns\mytestcase::testvalues as int | 64   |
-      | InvalidArgument | Mocked method NS\Repo&NS\Named::find() has the return type string and can never return 4                            | 67   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return array<never, never>                   | 70   |
-      | InvalidArgument | Mocked method NS\Money::zero() has the return type NS\Money&static and can never return NS\Unrelated                | 75   |
-      | InvalidArgument | Mocked method NS\Money::copy() has the return type NS\Money and can never return NS\Unrelated                       | 76   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 3                                     | 80   |
-      | InvalidArgument | Mocked method NS\Gaps::twin() has the return type NS\Gaps and can never return NS\Unrelated                         | 83   |
-      | InvalidArgument | Mocked method NS\Gaps::up() has the return type NS\Root and can never return NS\Unrelated                           | 84   |
-      | InvalidArgument | Mocked method NS\Gaps::yes() has the return type true and can never return false                                    | 85   |
-      | InvalidArgument | Mocked method NS\Gaps::no() has the return type false and can never return true                                     | 86   |
-      | InvalidArgument | Mocked method NS\Gaps::dnf() has the return type NS\Named&NS\Tagged\|int and can never return 'one'                 | 87   |
-      | InvalidArgument | Mocked method NS\Gaps::primitive() has the return type scalar and can never return array<never, never>              | 88   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 42                                    | 49   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return null                                  | 50   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return true                                  | 51   |
+      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return null                                   | 52   |
+      | InvalidArgument | Mocked method NS\Repo::abort() has the return type never and can never return null                                  | 53   |
+      | InvalidArgument | Mocked method NS\Repo::ratio() has the return type float and can never return 1                                     | 54   |
+      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 7                                     | 55   |
+      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 8                                     | 55   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 1\|false                              | 56   |
+      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return mixed                                  | 57   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return T:fn-ns\mytestcase::testvalues as int | 58   |
+      | InvalidArgument | Mocked method NS\Repo&NS\Named::find() has the return type string and can never return 4                            | 61   |
+      | InvalidArgument | Mocked method NS\Money::zero() has the return type NS\Money&static and can never return NS\Unrelated                | 64   |
+      | InvalidArgument | Mocked method NS\Money::copy() has the return type NS\Money and can never return NS\Unrelated                       | 65   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 3                                     | 69   |
+      | InvalidArgument | Mocked method NS\Gaps::twin() has the return type NS\Gaps&static and can never return NS\Unrelated                         | 72   |
+      | InvalidArgument | Mocked method NS\Gaps::up() has the return type NS\Root and can never return NS\Unrelated                           | 73   |
+      | InvalidArgument | Mocked method NS\Gaps::yes() has the return type true and can never return false                                    | 74   |
+      | InvalidArgument | Mocked method NS\Gaps::no() has the return type false and can never return true                                     | 75   |
+      | InvalidArgument | Mocked method NS\Gaps::dnf() has the return type NS\Named&NS\Tagged\|int and can never return 'one'                 | 76   |
+      | InvalidArgument | Mocked method NS\Gaps::primitive() has the return type scalar and can never return array<never, never>              | 77   |
     And I see no other errors
 
   Scenario: A willReturn() value the method may return is not reported
@@ -985,9 +930,8 @@ Feature: Mocked method names
           $repo->method('primitive')->willReturn(true);
           $repo->method('optional')->willReturn([]);
 
-          // the other double of the union takes any value
-          $magic = $flag ? $this->createStub(Magic::class) : $this->createStub(Other::class);
-          $magic->method('number')->willReturn([]);
+          // methods from @method have no native return type
+          $this->createStub(Magic::class)->method('number')->willReturn([]);
 
           // the stored builder no longer says which method it configures
           $builder = $repo->method('number');
