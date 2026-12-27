@@ -1,6 +1,6 @@
 <?php
 
-namespace Psalm\PhpUnitPlugin;
+namespace Psalm\PhpUnitPlugin\PhpUnit;
 
 use Psalm\Codebase;
 use Psalm\PhpUnitPlugin\Hooks\MockMethodHandler;

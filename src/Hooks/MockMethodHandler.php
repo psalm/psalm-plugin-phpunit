@@ -15,7 +15,7 @@ use Psalm\Issue\InvalidArgument;
 use Psalm\Issue\UndefinedMethod;
 use Psalm\IssueBuffer;
 use Psalm\NodeTypeProvider;
-use Psalm\PhpUnitPlugin\MockedReturnType;
+use Psalm\PhpUnitPlugin\PhpUnit\MockedReturnType;
 use Psalm\Plugin\EventHandler\AfterExpressionAnalysisInterface;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterExpressionAnalysisEvent;
