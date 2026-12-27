@@ -300,3 +300,28 @@ Feature: DataProviderClosure
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: Surplus values of a #[DataProviderClosure] are reported unless validateArgumentCount is false
+    Given PHPUnit identifies as version "13.1.0"
+    And PHPUnit declares the DataProviderClosure attribute
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProviderClosure;
+
+      final class MyTestCase extends TestCase {
+        #[DataProviderClosure(static fn (): iterable => [[1, 2]])]
+        public function testValidated(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProviderClosure(static fn (): iterable => [[1, 2]], false)]
+        public function testNotValidated(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type             | Message |
+      | TooManyArguments | Too many arguments for NS\MyTestCase::testValidated - expecting 1 but saw 2 provided by #[DataProviderClosure]:(list{list{1, 2}}) |
+    And I see no other errors

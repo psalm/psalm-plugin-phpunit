@@ -2002,3 +2002,202 @@ Feature: Datasets
       | InvalidArgument | Argument 1 ($value) of NS\MyTestCase::testObject expects int, 'not an int' provided by #[TestWithJson]:(list{array{value: 'not an int'}}) |
       | InvalidArgument | Argument 1 of NS\MyTestCase::testConstant expects int, 'not an int' provided by #[TestWithJson]:(list{list{'not an int'}}) |
     And I see no other errors
+
+  Scenario: Datasets with more values than the test takes are reported on PHPUnit 12.2
+    Given PHPUnit identifies as version "12.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\DataProviderExternal;
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class Datasets {
+        /**
+         * @return iterable<int, array{int, int}>
+         * @psalm-pure
+         */
+        public static function pairs(): iterable {
+          return [[1, 2]];
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return iterable<int, array{int, int}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          return [[1, 2]];
+        }
+
+        #[DataProvider('provide')]
+        public function testProvided(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProviderExternal(Datasets::class, 'pairs')]
+        public function testExternal(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[TestWith([1, 2])]
+        public function testInline(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type             | Message |
+      | TooManyArguments | Too many arguments for NS\MyTestCase::testProvided - expecting 1 but saw 2 provided by NS\MyTestCase::provide():(iterable<int, list{int, int}>) |
+      | TooManyArguments | Too many arguments for NS\MyTestCase::testExternal - expecting 1 but saw 2 provided by NS\Datasets::pairs():(iterable<int, list{int, int}>) |
+      | TooManyArguments | Too many arguments for NS\MyTestCase::testInline - expecting 1 but saw 2 provided by #[TestWith]:(list{list{1, 2}}) |
+    And I see no other errors
+
+  Scenario: Datasets with more values than the test takes are allowed before PHPUnit 12.2
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class MyTestCase extends TestCase {
+        #[TestWith([1, 2])]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A variadic test takes any number of values
+    Given PHPUnit identifies as version "12.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class MyTestCase extends TestCase {
+        #[TestWith([1, 2, 3])]
+        public function testSomething(int ...$values): void {
+          $this->assertNotEmpty($values);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: validateArgumentCount: false allows more values than the test takes
+    Given PHPUnit identifies as version "12.4.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return iterable<int, array{int, int}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          return [[1, 2]];
+        }
+
+        #[DataProvider('provide', true)]
+        public function testValidated(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('provide', false)]
+        public function testNotValidated(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type             | Message |
+      | TooManyArguments | Too many arguments for NS\MyTestCase::testValidated - expecting 1 but saw 2 provided by NS\MyTestCase::provide():(iterable<int, list{int, int}>) |
+    And I see no other errors
+
+  Scenario: Only the values a dataset certainly has are counted
+    Given PHPUnit identifies as version "12.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return iterable<int, array{0: int, 1?: int}|array{int}>
+         * @psalm-pure
+         */
+        public static function optional(): iterable {
+          return [[1]];
+        }
+
+        /**
+         * @return iterable<int, array{int, int}|array{int, int, int}>
+         * @psalm-pure
+         */
+        public static function union(): iterable {
+          return [[1, 2]];
+        }
+
+        #[DataProvider('optional')]
+        public function testOptional(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('union')]
+        public function testUnion(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type             | Message |
+      | TooManyArguments | Too many arguments for NS\MyTestCase::testUnion - expecting 1 but saw 2 provided by NS\MyTestCase::union():(iterable<int, list{0: int, 1: int, 2?: int}>) |
+    And I see no other errors
+
+  Scenario: TooManyArguments can be suppressed on the test method
+    Given PHPUnit identifies as version "12.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @psalm-suppress TooManyArguments
+         */
+        #[TestWith([1, 2])]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A validateArgumentCount flag that is not a literal is assumed false
+    Given PHPUnit identifies as version "12.4.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        private const CHECK = false;
+
+        /**
+         * @return iterable<int, array{int, int}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          return [[1, 2]];
+        }
+
+        #[DataProvider('provide', self::CHECK)]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors

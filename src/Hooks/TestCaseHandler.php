@@ -585,7 +585,8 @@ final class TestCaseHandler implements
              *     location: CodeLocation,
              *     return_type_location: CodeLocation,
              *     return_type_suppressions: array<array-key, string>,
-             *     hint: string
+             *     hint: string,
+             *     validates_count: bool
              * }> $provided_types
              */
             $provided_types = [];
@@ -715,6 +716,7 @@ final class TestCaseHandler implements
                         'return_type_location' => $provider_return_type_location,
                         'return_type_suppressions' => $return_type_suppressions,
                         'hint' => $provider_hint,
+                        'validates_count' => $provider['validates_count'],
                     ];
                 }
             }
@@ -743,6 +745,7 @@ final class TestCaseHandler implements
                     'return_type_location' => $closure_location,
                     'return_type_suppressions' => $test_suppressions,
                     'hint' => '',
+                    'validates_count' => $closure['validates_count'],
                 ];
             }
 
@@ -763,6 +766,7 @@ final class TestCaseHandler implements
                     'return_type_location' => $dataset_location,
                     'return_type_suppressions' => $test_suppressions,
                     'hint' => '',
+                    'validates_count' => true,
                 ];
             }
 
@@ -772,6 +776,8 @@ final class TestCaseHandler implements
                 $class_storage->name,
                 $class_storage->name . '::' . $method_name_lc,
             );
+            $last_param = \array_slice($params, -1)[0] ?? null;
+            $is_variadic = $last_param !== null && $last_param->is_variadic;
 
             foreach ($provided_types as $provided) {
                 $provider_name = $provided['name'];
@@ -1025,16 +1031,32 @@ final class TestCaseHandler implements
                     continue;
                 }
 
+                // PHPUnit counts the values of the dataset, before those of depended-upon tests are appended.
+                // A required string key without a parameter is already an InvalidNamedArgument.
+                if (
+                    $provided['validates_count']
+                    && !$is_variadic
+                    && $dataset_type instanceof Type\Atomic\TKeyedArray
+                    && $dataset_type->getMinCount() > \count($params)
+                    && !self::hasStringKeys($dataset_type, required_only: true)
+                    && PhpUnitVersion::reportsTooManyDatasetValues()
+                ) {
+                    IssueBuffer::accepts(new Issue\TooManyArguments(
+                        'Too many arguments for ' . $method_name . ' - expecting ' . \count($params)
+                        . ' but saw ' . $dataset_type->getMinCount() . ' provided by ' . $provider_name
+                        . ':(' . $provider_return_type_string . ')',
+                        $provider_docblock_location,
+                        $method_name,
+                    ), $test_suppressions);
+                }
+
                 if ($dataset_type instanceof Type\Atomic\TArray) {
                     // The dataset length is unknown, so assume the trailing params receive the return values
                     // of depended-upon tests, unless a variadic param could consume them.
-                    $last_param = \array_slice($params, -1)[0] ?? null;
                     $provider_params = \array_slice(
                         $params,
                         0,
-                        $last_param !== null && $last_param->is_variadic
-                            ? null
-                            : \max(0, \count($params) - $dependency_values),
+                        $is_variadic ? null : \max(0, \count($params) - $dependency_values),
                     );
                     // check that all of the required (?) params accept value type
                     $potential_argument_type = $dataset_type->type_params[1];
@@ -1112,9 +1134,8 @@ final class TestCaseHandler implements
                     // PHPUnit appends the return values of depended-upon tests right after the dataset, so the
                     // dataset certainly supplies only the positions that the required params need beyond them.
                     // A trailing variadic param could consume them as well.
-                    $last_param = \array_slice($params, -1)[0] ?? null;
                     $tail_checked_until = \count($params);
-                    if ($dependency_values > 0 && ($last_param === null || !$last_param->is_variadic)) {
+                    if ($dependency_values > 0 && !$is_variadic) {
                         $tail_checked_until = ($method_storage->required_param_count ?? $tail_checked_until)
                             - $dependency_values;
                     }
@@ -1598,7 +1619,7 @@ final class TestCaseHandler implements
      * $aliases resolve the attribute names and the arguments of #[DataProviderExternal]. The "Class::method"
      * references of docblock tags are resolved with $reference_aliases (of the analysed file).
      *
-     * @return list<array{line: int, class: string|null, method: string, external: bool}>
+     * @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool}>
      *     class is null for a provider of the test's own class
      */
     private static function getDataProviders(
@@ -1620,49 +1641,53 @@ final class TestCaseHandler implements
         ];
     }
 
-    /** @return list<array{line: int, class: string|null, method: string, external: bool}> */
+    /** @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool}> */
     private static function getAttributeDataProviders(
         ClassMethod $method,
         Aliases $aliases,
         ClassLikeStorage $class,
     ): array {
-        $references = self::attributeValue($method, $aliases, DataProvider::class);
-        // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
-        $providers = \array_map(
-            static fn(array $entry): array => [
-                'line' => $entry[0],
-                'class' => null,
-                'method' => $entry[1],
-                'external' => false,
-            ],
-            $references ?? [],
-        );
-
+        $providers = [];
         foreach ($method->getAttrGroups() as $group) {
             foreach ($group->attrs as $attribute) {
                 $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if ($attribute_class !== DataProviderExternal::class) {
+                $external = $attribute_class === DataProviderExternal::class;
+                if (!$external && $attribute_class !== DataProvider::class) {
                     continue;
                 }
 
                 $args = self::attributeArguments($attribute);
-
-                $class_name = self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class);
-                $method_name = $args['methodName'] ?? $args[1] ?? null;
-                if ($class_name === null || !$method_name instanceof String_) {
+                $position = $external ? 1 : 0;
+                // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
+                $class_name = $external
+                    ? self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class)
+                    : null;
+                $method_name = $args['methodName'] ?? $args[$position] ?? null;
+                if (($external && $class_name === null) || !$method_name instanceof String_) {
                     continue;
                 }
 
                 $providers[] = [
-                    'line' => $attribute->getStartLine(),
+                    'line' => ($external ? $attribute : $method_name)->getStartLine(),
                     'class' => $class_name,
                     'method' => $method_name->value,
-                    'external' => true,
+                    'external' => $external,
+                    'validates_count' => self::isAbsentOr(
+                        $args['validateArgumentCount'] ?? $args[$position + 1] ?? null,
+                        'true',
+                    ),
                 ];
             }
         }
 
         return $providers;
+    }
+
+    /** Whether an optional argument is left out or is the literal constant */
+    private static function isAbsentOr(?Expr $expression, string $constant): bool
+    {
+        return $expression === null
+            || ($expression instanceof Expr\ConstFetch && $expression->name->toLowerString() === $constant);
     }
 
     /**
@@ -1729,7 +1754,7 @@ final class TestCaseHandler implements
      * The closure of each #[DataProviderClosure] whose argument is a literal closure, by the start offset that
      * DatasetTypeHandler keys its return type by.
      *
-     * @return list<array{line: int, position: int, statements: array<array-key, Node\Stmt>}>
+     * @return list<array{line: int, position: int, statements: array<array-key, Node\Stmt>, validates_count: bool}>
      */
     private static function getClosureProviders(ClassMethod $method, Aliases $aliases): array
     {
@@ -1750,6 +1775,10 @@ final class TestCaseHandler implements
                         'statements' => $closure instanceof Expr\Closure
                             ? $closure->stmts
                             : [new Return_($closure->expr)],
+                        'validates_count' => self::isAbsentOr(
+                            $args['validateArgumentCount'] ?? $args[1] ?? null,
+                            'true',
+                        ),
                     ];
                 }
             }
@@ -1764,7 +1793,7 @@ final class TestCaseHandler implements
      *
      * @psalm-mutation-free
      *
-     * @return array{line: int, class: string|null, method: string, external: bool}
+     * @return array{line: int, class: string|null, method: string, external: bool, validates_count: bool}
      */
     private static function parseProviderReference(int $line, string $reference, Aliases $aliases): array
     {
@@ -1777,6 +1806,7 @@ final class TestCaseHandler implements
             'class' => isset($parts[1]) ? Type::getFQCLNFromString($parts[0], $aliases) : null,
             'method' => $method,
             'external' => false,
+            'validates_count' => true,
         ];
     }
 

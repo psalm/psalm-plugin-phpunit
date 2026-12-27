@@ -49,6 +49,9 @@ public function testTypo(int $cents): void {}
 #[TestWith(['100'])] // InvalidArgument
 #[TestWithJson('[]')] // TooFewArguments
 public function testLimit(int $cents): void {}
+
+#[TestWith([100, 'EUR'])] // TooManyArguments, on PHPUnit 12.2 and newer
+public function testRound(int $cents): void {}
 ```
 
 ### Test discovery and unused code
