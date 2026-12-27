@@ -21,9 +21,11 @@ Layout:
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
   for two arguments of one scalar type. Psalter fixes the null, boolean and equals suggestions
   (`Plugin` declares them with `PluginFixableIssuesInterface`), not the count ones.
+- `src/Hooks/DatasetTypeHandler.php`: the `AfterExpressionAnalysis` hook that keeps the types of `#[TestWith]`
+  and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
   infers for each dataset of a static provider with only a native return type (never the merged type of all
-  datasets). `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its
+  datasets), and of a provider with a `@return` type whose body provides no datasets. `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its
   traits (other storages may be analysed by another process).
 - `src/Hooks/MockMethodHandler.php`: the `AfterExpressionAnalysis` hook that reports
   `->method('typo')` on mocks and stubs as `UndefinedMethod`, and the `AfterMethodCallAnalysis` hook that does the
@@ -209,6 +211,9 @@ workaround explicitly in the report.
     newer override it;
   - `Given PHPUnit declares the DataProviderClosure attribute` adds `tools/behat/stubs/DataProviderClosure.phpstub`
     to the config, as the real attribute only exists since PHPUnit 13.1 (use it with version `13.1.0`);
+  - `Given PHPUnit declares the DataProvider flags` adds `tools/behat/stubs/DataProviderFlags.phpstub`: the
+    `validateArgumentCount` and `skipWhenEmpty` parameters of `#[DataProvider]` and `#[DataProviderExternal]`,
+    which older PHPUnit releases don't declare;
   - `When I run Psalm with dead code detection` adds `--find-dead-code`;
     `When I run Psalm on "<file>"` and `Then I see exit code N` also exist.
   - `When I run Psalter with the issues "X"` runs `vendor/bin/psalter --issues=X` in the scenario
