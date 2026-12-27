@@ -8,8 +8,7 @@ use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use Psalm\FileManipulation;
 use Psalm\Internal\Analyzer\StatementsAnalyzer;
-use Psalm\Node\VirtualNode;
-use Psalm\PhpUnitPlugin\Hooks\AssertSameSuggestionHandler;
+use Psalm\PhpUnitPlugin\PhpUnit\AssertCall;
 use Psalm\Plugin\EventHandler\Event\AfterMethodCallAnalysisEvent;
 
 /**
@@ -30,14 +29,10 @@ final class EmptyAssertionFix
     ): ?FileManipulation {
         $source = $event->getStatementsSource();
         if (
-            // The positions of a virtual call (nullsafe) may not be its own
-            $assertion instanceof VirtualNode
-            // A virtual name stands for a dynamic one, which the edit would break
-            || $assertion->name instanceof VirtualNode
             // The types in a trait differ by the class using it
-            || !$source instanceof StatementsAnalyzer
+            !$source instanceof StatementsAnalyzer
             || $source->isInTrait()
-            || !AssertSameSuggestionHandler::onlyReachesAssert($assertion, $event)
+            || !AssertCall::isEditable($assertion, $event)
         ) {
             return null;
         }

@@ -7,15 +7,12 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 use function count;
 
 use PhpParser\Node;
-use PhpParser\Node\Attribute;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Expr\Yield_;
 use PhpParser\Node\Expr\YieldFrom;
-use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
@@ -63,6 +60,7 @@ use Psalm\PhpUnitPlugin\Issue\IgnoredTestWith;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\Issue\Suppressions;
 use Psalm\PhpUnitPlugin\PhpUnit\DocblockSpecials;
+use Psalm\PhpUnitPlugin\PhpUnit\PhpUnitAttribute;
 use Psalm\PhpUnitPlugin\PhpUnit\PhpUnitVersion;
 use Psalm\PhpUnitPlugin\PhpUnit\TestMethod;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
@@ -86,7 +84,7 @@ final class TestCaseHandler implements
     AfterCodebasePopulatedInterface,
     AfterMethodCallAnalysisInterface
 {
-    /** @var array<class-string, bool> attribute class => whether it names the target class explicitly */
+    /** @var array<string, bool> attribute class => whether it names the target class explicitly */
     private const DEPENDS_ATTRIBUTES = [
         Depends::class => false,
         DependsUsingDeepClone::class => false,
@@ -94,6 +92,12 @@ final class TestCaseHandler implements
         DependsExternal::class => true,
         DependsExternalUsingDeepClone::class => true,
         DependsExternalUsingShallowClone::class => true,
+    ];
+
+    /** @var array<string, string> attribute class => how issues name it */
+    private const TEST_WITH_ATTRIBUTES = [
+        TestWith::class => '#[TestWith]',
+        TestWithJson::class => '#[TestWithJson]',
     ];
 
     /** @var array<string, list<string>> test suite paths by base directory */
@@ -444,7 +448,7 @@ final class TestCaseHandler implements
                     static fn(array $provider): array => ['class' => $provider['class'] ?? ''] + $provider,
                     $providers,
                 ),
-                'test' => self::hasAttribute($method, $aliases, Test::class),
+                'test' => PhpUnitAttribute::of($method, $aliases, Test::class) !== [],
                 'depends' => self::getDependencyTargets($method, $aliases, $class_storage) !== [],
             ];
         }
@@ -540,7 +544,7 @@ final class TestCaseHandler implements
                 $class_storage,
                 $method_storage,
                 $method_name_lc,
-                self::hasAttribute($stmt_method, $method_aliases, Test::class),
+                PhpUnitAttribute::of($stmt_method, $method_aliases, Test::class) !== [],
             );
             if ($is_test || self::isHook($stmt_method, $method_aliases, $method_storage)) {
                 $codebase->methodExists(
@@ -1629,27 +1633,12 @@ final class TestCaseHandler implements
             }
 
             $seen[$method] = true;
-            if (self::hasAttribute($stmt_method, $aliases, Before::class)) {
+            if (PhpUnitAttribute::of($stmt_method, $aliases, Before::class) !== []) {
                 $before[$method] = true;
             }
         }
 
         return $before;
-    }
-
-    /** @param class-string ...$classes */
-    private static function hasAttribute(ClassMethod $method, Aliases $aliases, string ...$classes): bool
-    {
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                // toCodeString() keeps the leading backslash of a fully qualified name
-                if (\in_array(Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases), $classes, true)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -1662,39 +1651,23 @@ final class TestCaseHandler implements
         ClassLikeStorage $class,
     ): array {
         $providers = [];
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                $external = $attribute_class === DataProviderExternal::class;
-                if (!$external && $attribute_class !== DataProvider::class) {
-                    continue;
-                }
-
-                $args = self::attributeArguments($attribute);
-                $position = $external ? 1 : 0;
-                // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
-                $class_name = $external
-                    ? self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class)
-                    : null;
-                $method_name = $args['methodName'] ?? $args[$position] ?? null;
-                if (($external && $class_name === null) || !$method_name instanceof String_) {
-                    continue;
-                }
-
-                $providers[] = [
-                    'line' => ($external ? $attribute : $method_name)->getStartLine(),
-                    'class' => $class_name,
-                    'method' => $method_name->value,
-                    'validates_count' => self::isAbsentOr(
-                        $args['validateArgumentCount'] ?? $args[$position + 1] ?? null,
-                        'true',
-                    ),
-                    'skips_when_empty' => !self::isAbsentOr(
-                        $args['skipWhenEmpty'] ?? $args[$position + 2] ?? null,
-                        'false',
-                    ),
-                ];
+        foreach (PhpUnitAttribute::of($method, $aliases, DataProvider::class, DataProviderExternal::class) as $attribute) {
+            $external = $attribute->class === DataProviderExternal::class;
+            $position = $external ? 1 : 0;
+            // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
+            $class_name = $external ? $attribute->className('className', 0, $class) : null;
+            $method_name = $attribute->argument('methodName', $position);
+            if (($external && $class_name === null) || !$method_name instanceof String_) {
+                continue;
             }
+
+            $providers[] = [
+                'line' => $external ? $attribute->line : $method_name->getStartLine(),
+                'class' => $class_name,
+                'method' => $method_name->value,
+                'validates_count' => $attribute->flag('validateArgumentCount', $position + 1, default: true) === true,
+                'skips_when_empty' => $attribute->flag('skipWhenEmpty', $position + 2, default: false) !== false,
+            ];
         }
 
         return $providers;
@@ -1709,45 +1682,29 @@ final class TestCaseHandler implements
         string $test_method_id,
         CodeLocation $location,
     ): void {
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                $external = $attribute_class === self::TEST_DOX_FORMATTER_EXTERNAL;
-                if (!$external && $attribute_class !== self::TEST_DOX_FORMATTER) {
-                    continue;
-                }
+        $formatters = [self::TEST_DOX_FORMATTER, self::TEST_DOX_FORMATTER_EXTERNAL];
+        foreach (PhpUnitAttribute::of($method, $aliases, ...$formatters) as $attribute) {
+            $external = $attribute->class === self::TEST_DOX_FORMATTER_EXTERNAL;
+            $class_name = $external ? $attribute->className('className', 0, $class) : $class->name;
+            $method_name = $attribute->argument('methodName', $external ? 1 : 0);
+            $location = $location->setCommentLine($attribute->line);
+            if (
+                $class_name === null
+                || !$method_name instanceof String_
+                || !$codebase->classOrInterfaceExists($class_name, $location)
+            ) {
+                continue;
+            }
 
-                $args = self::attributeArguments($attribute);
-                $class_name = $external
-                    ? self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class)
-                    : $class->name;
-                $method_name = $args['methodName'] ?? $args[$external ? 1 : 0] ?? null;
-                $location = $location->setCommentLine($attribute->getStartLine());
-                if (
-                    $class_name === null
-                    || !$method_name instanceof String_
-                    || !$codebase->classOrInterfaceExists($class_name, $location)
-                ) {
-                    continue;
-                }
-
-                $formatter_id = $codebase->getDeclaringMethodId($class_name . '::' . $method_name->value);
-                if ($formatter_id !== null) {
-                    $codebase->methodExists(
-                        $formatter_id,
-                        calling_method_id: $test_method_id,
-                        code_location: $location,
-                    );
-                }
+            $formatter_id = $codebase->getDeclaringMethodId($class_name . '::' . $method_name->value);
+            if ($formatter_id !== null) {
+                $codebase->methodExists(
+                    $formatter_id,
+                    calling_method_id: $test_method_id,
+                    code_location: $location,
+                );
             }
         }
-    }
-
-    /** Whether an optional argument is left out or is the literal constant */
-    private static function isAbsentOr(?Expr $expression, string $constant): bool
-    {
-        return $expression === null
-            || ($expression instanceof Expr\ConstFetch && $expression->name->toLowerString() === $constant);
     }
 
     /**
@@ -1760,41 +1717,33 @@ final class TestCaseHandler implements
         MethodStorage $storage,
     ): array {
         $datasets = [];
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                $args = self::attributeArguments($attribute);
-                $type = null;
-                if ($attribute_class === TestWith::class) {
-                    $name = '#[TestWith]';
-                    $data = $args['data'] ?? $args[0] ?? null;
-                    if ($data !== null) {
-                        $type = DatasetTypeHandler::dataType($storage, $data->getStartFilePos());
-                    }
-                } elseif ($attribute_class === TestWithJson::class) {
-                    $name = '#[TestWithJson]';
-                    $json = $args['json'] ?? $args[0] ?? null;
-                    // Psalm doesn't type a long string as a literal
-                    $string = $json instanceof String_ ? $json->value : null;
-                    if ($string === null && $json !== null) {
-                        $json_type = DatasetTypeHandler::dataType($storage, $json->getStartFilePos());
-                        $string = $json_type !== null && $json_type->isSingleStringLiteral()
-                            ? $json_type->getSingleStringLiteral()->value
-                            : null;
-                    }
-                    $type = $string === null ? null : TestWithDatasets::jsonType($codebase, $string, $aliases);
-                } else {
-                    continue;
+        foreach (PhpUnitAttribute::of($method, $aliases, ...\array_keys(self::TEST_WITH_ATTRIBUTES)) as $attribute) {
+            $type = null;
+            if ($attribute->class === TestWith::class) {
+                $data = $attribute->argument('data', 0);
+                if ($data !== null) {
+                    $type = DatasetTypeHandler::dataType($storage, $data->getStartFilePos());
                 }
+            } else {
+                $json = $attribute->argument('json', 0);
+                // Psalm doesn't type a long string as a literal
+                $string = $json instanceof String_ ? $json->value : null;
+                if ($string === null && $json !== null) {
+                    $json_type = DatasetTypeHandler::dataType($storage, $json->getStartFilePos());
+                    $string = $json_type !== null && $json_type->isSingleStringLiteral()
+                        ? $json_type->getSingleStringLiteral()->value
+                        : null;
+                }
+                $type = $string === null ? null : TestWithDatasets::jsonType($codebase, $string, $aliases);
+            }
 
-                // Psalm reports an argument that is not an array itself
-                if ($type !== null && $type->isArray()) {
-                    $datasets[] = [
-                        'line' => $attribute->getStartLine(),
-                        'name' => $name,
-                        'type' => $type,
-                    ];
-                }
+            // Psalm reports an argument that is not an array itself
+            if ($type !== null && $type->isArray()) {
+                $datasets[] = [
+                    'line' => $attribute->line,
+                    'name' => self::TEST_WITH_ATTRIBUTES[$attribute->class],
+                    'type' => $type,
+                ];
             }
         }
 
@@ -1810,28 +1759,17 @@ final class TestCaseHandler implements
     private static function getClosureProviders(ClassMethod $method, Aliases $aliases): array
     {
         $closures = [];
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if ($attribute_class !== self::DATA_PROVIDER_CLOSURE) {
-                    continue;
-                }
-
-                $args = self::attributeArguments($attribute);
-                $closure = $args['closure'] ?? $args[0] ?? null;
-                if ($closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction) {
-                    $closures[] = [
-                        'line' => $attribute->getStartLine(),
-                        'position' => $closure->getStartFilePos(),
-                        'statements' => $closure instanceof Expr\Closure
-                            ? $closure->stmts
-                            : [new Return_($closure->expr)],
-                        'validates_count' => self::isAbsentOr(
-                            $args['validateArgumentCount'] ?? $args[1] ?? null,
-                            'true',
-                        ),
-                    ];
-                }
+        foreach (PhpUnitAttribute::of($method, $aliases, self::DATA_PROVIDER_CLOSURE) as $attribute) {
+            $closure = $attribute->argument('closure', 0);
+            if ($closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction) {
+                $closures[] = [
+                    'line' => $attribute->line,
+                    'position' => $closure->getStartFilePos(),
+                    'statements' => $closure instanceof Expr\Closure
+                        ? $closure->stmts
+                        : [new Return_($closure->expr)],
+                    'validates_count' => $attribute->flag('validateArgumentCount', 1, default: true) === true,
+                ];
             }
         }
 
@@ -1926,20 +1864,11 @@ final class TestCaseHandler implements
         CodeLocation $location,
         array $suppressions,
     ): void {
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $name = match (Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases)) {
-                    TestWith::class => '#[TestWith]',
-                    TestWithJson::class => '#[TestWithJson]',
-                    default => null,
-                };
-                if ($name !== null) {
-                    IssueBuffer::accepts(new IgnoredTestWith(
-                        'PHPUnit ignores ' . $name . ' next to a data provider attribute',
-                        $location->setCommentLine($attribute->getStartLine()),
-                    ), $suppressions);
-                }
-            }
+        foreach (PhpUnitAttribute::of($method, $aliases, ...\array_keys(self::TEST_WITH_ATTRIBUTES)) as $attribute) {
+            IssueBuffer::accepts(new IgnoredTestWith(
+                'PHPUnit ignores ' . self::TEST_WITH_ATTRIBUTES[$attribute->class] . ' next to a data provider attribute',
+                $location->setCommentLine($attribute->line),
+            ), $suppressions);
         }
     }
 
@@ -1949,22 +1878,13 @@ final class TestCaseHandler implements
      */
     private static function countProviderAttributes(ClassMethod $method, Aliases $aliases): int
     {
-        $provider_attributes = [
+        return \count(PhpUnitAttribute::of(
+            $method,
+            $aliases,
             DataProvider::class,
             DataProviderExternal::class,
             self::DATA_PROVIDER_CLOSURE,
-        ];
-        $count = 0;
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if (\in_array($attribute_class, $provider_attributes, true)) {
-                    $count++;
-                }
-            }
-        }
-
-        return $count;
+        ));
     }
 
     /**
@@ -1992,77 +1912,30 @@ final class TestCaseHandler implements
     private static function getDependencyTargets(ClassMethod $method, Aliases $aliases, ClassLikeStorage $class): array
     {
         $targets = [];
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if (!isset(self::DEPENDS_ATTRIBUTES[$attribute_class])) {
-                    continue;
-                }
-
-                $args = self::attributeArguments($attribute);
-
-                $is_external = self::DEPENDS_ATTRIBUTES[$attribute_class];
-                $target_name = $args['methodName'] ?? $args[$is_external ? 1 : 0] ?? null;
-                $target_class = $is_external
-                    ? self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class)
-                    : $class->name;
-                if ($target_name instanceof String_ && $target_name->value === 'class') {
-                    continue; // PHPUnit treats this as a class dependency, which passes no value
-                }
-
-                $targets[] = $target_class !== null && $target_name instanceof String_
-                    ? $target_class . '::' . $target_name->value
-                    : null;
+        foreach (PhpUnitAttribute::of($method, $aliases, ...\array_keys(self::DEPENDS_ATTRIBUTES)) as $attribute) {
+            $is_external = self::DEPENDS_ATTRIBUTES[$attribute->class];
+            $target_name = $attribute->argument('methodName', $is_external ? 1 : 0);
+            $target_class = $is_external ? $attribute->className('className', 0, $class) : $class->name;
+            if ($target_name instanceof String_ && $target_name->value === 'class') {
+                continue; // PHPUnit treats this as a class dependency, which passes no value
             }
+
+            $targets[] = $target_class !== null && $target_name instanceof String_
+                ? $target_class . '::' . $target_name->value
+                : null;
         }
 
         return $targets;
     }
 
-    /**
-     * @return array<array-key, Expr> named arguments by name, the others by position
-     * @psalm-mutation-free
-     * @internal
-     */
-    public static function attributeArguments(Attribute $attribute): array
-    {
-        $args = [];
-        foreach ($attribute->args as $position => $arg) {
-            $args[$arg->name?->toString() ?? $position] = $arg->value;
-        }
-
-        return $args;
-    }
-
-    /** @internal */
-    public static function classFromExpression(
-        ?Expr $expression,
-        Aliases $aliases,
-        ClassLikeStorage $class,
-    ): ?string {
-        if ($expression instanceof String_) {
-            return \ltrim($expression->value, '\\');
-        }
-
-        $is_class_fetch = $expression instanceof ClassConstFetch
-            && $expression->class instanceof Name
-            && $expression->name instanceof Identifier
-            && $expression->name->toLowerString() === 'class';
-        if (!$is_class_fetch) {
-            return null;
-        }
-
-        if ($expression->class->isSpecialClassName()) {
-            return $expression->class->toLowerString() === 'parent' ? $class->parent_class : $class->name;
-        }
-
-        return Type::getFQCLNFromString($expression->class->toCodeString(), $aliases);
-    }
-
     private static function isHook(ClassMethod $method, Aliases $aliases, MethodStorage $storage): bool
     {
+        $hooks = [Before::class, After::class, PreCondition::class, PostCondition::class];
         // PHPUnit runs the class-level hooks only when they are static
-        return self::hasAttribute($method, $aliases, Before::class, After::class, PreCondition::class, PostCondition::class)
-            || ($storage->is_static && self::hasAttribute($method, $aliases, BeforeClass::class, AfterClass::class));
+        if ($storage->is_static) {
+            $hooks = [...$hooks, BeforeClass::class, AfterClass::class];
+        }
+
+        return PhpUnitAttribute::of($method, $aliases, ...$hooks) !== [];
     }
 }
