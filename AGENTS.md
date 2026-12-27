@@ -20,6 +20,11 @@ Layout:
   `AfterMethodCallAnalysis` hook and plugin issues that suggest `assertNull()`, `assertTrue()` /
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
   for two arguments of one scalar type. Psalter fixes them, a count comparison only in the usual argument order.
+- `src/Hooks/AssertionNarrowingHandler.php`: the `AfterMethodCallAnalysis` hook that narrows the arguments of
+  `assertArrayHasKey()`, `assertCount()`, `assertContains()`, `assertGreaterThan()` and the like, whose effect
+  depends on an argument's value. It passes `Psalm\Storage\Assertion` objects to Psalm's `Reconciler` without a
+  code location, so it never reports. Its `AfterCodebasePopulated` hook clears the assertions that PHPUnit's own
+  docblocks declare for `assertEmpty()`, `assertContains()` and `assertContainsEquals()`.
 - `src/Hooks/EmptyAssertionSuggestionHandler.php` and `src/Issue/UnspecificEmptyAssertion.php`: the hook and issue
   that suggest a precise assertion over `assertEmpty()` and `assertNotEmpty()`.
 - `src/Fix/`: the classes that build the Psalter edits (a `FileManipulation`, or null when the code is not the plain
@@ -56,8 +61,8 @@ Layout:
 - `stubs/TestCase.phpstub`: declares the constructor of `TestCase` (see the stub) and makes `assertNotEmpty()`
   narrow its argument.
 - `tests/acceptance/*.feature`: the Behat scenarios, the only test suite that CI runs. One file per area
-  (`DataProviders`, `NamedDatasets`, `Narrowing`, `MockMethod`, ...): add a scenario to the file of the area
-  it tests. Every file except `Prophecy.feature` has the same Background, which pins the PHPUnit version.
+  (`DataProviders`, `NamedDatasets`, `Narrowing`, `AssertionNarrowing`, `MockMethod`, ...): add a scenario to the
+  file of the area it tests. Every file except `Prophecy.feature` has the same Background, which pins the PHPUnit version.
 - `tools/behat/`: a separate composer project (Behat, Symfony Process and Filesystem, and Psalm ^6 used only to
   analyse `tools/behat/src/Context.php`). `Context` writes each scenario to
   `tools/behat/run/<random>/` and runs the **root** `vendor/bin/psalm` there.

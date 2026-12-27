@@ -1216,11 +1216,11 @@ Feature: Assertions
       final class MyTestCase extends TestCase {
         use Asserting;
 
-        public function check(MyTestCase|Helper $union, ?MyTestCase $nullable, bool $flag, bool $changing): void {
-          $union->assertEmpty($flag);
-          $nullable?->assertEmpty($flag);
+        public function check(MyTestCase|Helper $union, ?MyTestCase $nullable, bool $maybe, bool $suppressed, bool $changing, bool $flag): void {
+          $union->assertEmpty($maybe);
+          $nullable?->assertEmpty($maybe);
           /** @psalm-suppress UnspecificEmptyAssertion */
-          self::assertEmpty($flag);
+          self::assertEmpty($suppressed);
           $value = $changing;
           for ($i = 0; $i < 3; $i++) {
             self::assertEmpty($value);
@@ -1246,11 +1246,11 @@ Feature: Assertions
       final class MyTestCase extends TestCase {
         use Asserting;
 
-        public function check(MyTestCase|Helper $union, ?MyTestCase $nullable, bool $flag, bool $changing): void {
-          $union->assertEmpty($flag);
-          $nullable?->assertEmpty($flag);
+        public function check(MyTestCase|Helper $union, ?MyTestCase $nullable, bool $maybe, bool $suppressed, bool $changing, bool $flag): void {
+          $union->assertEmpty($maybe);
+          $nullable?->assertEmpty($maybe);
           /** @psalm-suppress UnspecificEmptyAssertion */
-          self::assertEmpty($flag);
+          self::assertEmpty($suppressed);
           $value = $changing;
           for ($i = 0; $i < 3; $i++) {
             self::assertEmpty($value);
@@ -1269,11 +1269,11 @@ Feature: Assertions
     Given I have the following code
       """
       final class MyTestCase extends TestCase {
-        public function check(bool $flag, ?int $value): void {
+        public function check(bool $first, bool $second, bool $third, ?int $value): void {
           $empty = 'assertEmpty';
-          $this->{$empty}($flag);
-          $this->$empty($flag);
-          self::$empty($flag);
+          $this->{$empty}($first);
+          $this->$empty($second);
+          self::$empty($third);
           $same = 'assertSame';
           $this->{$same}(null, $value);
           $this->$same(null, $value);
@@ -1284,11 +1284,11 @@ Feature: Assertions
     Then the code is
       """
       final class MyTestCase extends TestCase {
-        public function check(bool $flag, ?int $value): void {
+        public function check(bool $first, bool $second, bool $third, ?int $value): void {
           $empty = 'assertEmpty';
-          $this->{$empty}($flag);
-          $this->$empty($flag);
-          self::$empty($flag);
+          $this->{$empty}($first);
+          $this->$empty($second);
+          self::$empty($third);
           $same = 'assertSame';
           $this->{$same}(null, $value);
           $this->$same(null, $value);
