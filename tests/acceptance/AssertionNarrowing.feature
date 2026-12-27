@@ -181,7 +181,13 @@ Feature: AssertionNarrowing
       }
       """
     When I run Psalm
-    Then I see no errors
+    Then I see these errors
+      | Type                     | Message                                          |
+      | UnspecificEmptyAssertion | Use assertCount(0, ...) instead of assertEmpty() |
+      | UnspecificEmptyAssertion | Use assertSame(0, ...) instead of assertEmpty()  |
+      | UnspecificEmptyAssertion | Use assertFalse() instead of assertEmpty()       |
+      | UnspecificEmptyAssertion | Use assertCount(0, ...) instead of assertEmpty() |
+    And I see no other errors
 
   Scenario: assertContains narrows the needle and the haystack
     Given I have the following code
@@ -560,7 +566,10 @@ Feature: AssertionNarrowing
       }
       """
     When I run Psalm
-    Then I see no errors
+    Then I see these errors
+      | Type                     | Message                                          |
+      | UnspecificEmptyAssertion | Use assertCount(0, ...) instead of assertEmpty() |
+    And I see no other errors
 
   Scenario: Every spelling of the assertion call narrows
     Given I have the following code

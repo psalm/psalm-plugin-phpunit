@@ -6,6 +6,7 @@ use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
+use Psalm\PhpUnitPlugin\Issue\UnspecificEmptyAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
 use Psalm\Plugin\PluginEntryPointInterface;
@@ -41,6 +42,9 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
         class_exists(Hooks\AssertionNarrowingHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\AssertionNarrowingHandler::class);
 
+        class_exists(Hooks\EmptyAssertionSuggestionHandler::class, true);
+        $psalm->registerHooksFromClass(Hooks\EmptyAssertionSuggestionHandler::class);
+
         class_exists(Hooks\MockMethodHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\MockMethodHandler::class);
 
@@ -52,6 +56,9 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
 
         class_exists(Hooks\DocblockMetadataHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\DocblockMetadataHandler::class);
+
+        class_exists(Hooks\ReflectionUseHandler::class, true);
+        $psalm->registerHooksFromClass(Hooks\ReflectionUseHandler::class);
 
         class_exists(Hooks\MissingParentCallHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\MissingParentCallHandler::class);
@@ -81,6 +88,7 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
             UnspecificNullAssertion::class,
             UnspecificBooleanAssertion::class,
             UnspecificCountAssertion::class,
+            UnspecificEmptyAssertion::class,
         ];
     }
 }

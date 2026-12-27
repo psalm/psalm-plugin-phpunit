@@ -75,7 +75,7 @@ public function orders(): array { return [[$this->order()]]; } // not fixed, use
 
 ### Test discovery and unused code
 
-Tests, providers and `TestCase` classes are not unused code. Properties set in `setUp()` or a `#[Before]` method are initialized (no `MissingConstructor`). Exceptions declared by PHPUnit's API are not `MissingThrowsDocblock`.
+Tests, providers and `TestCase` classes are not unused code. Neither is what PHPUnit calls through reflection: TestDox formatters, the comparison method of `assertObjectEquals()` and the extensions of `phpunit.xml`. Properties set in `setUp()` or a `#[Before]` method are initialized (no `MissingConstructor`). Exceptions declared by PHPUnit's API are not `MissingThrowsDocblock`.
 
 The code of the test suites of `phpunit.xml` and the test cases are [internal](https://psalm.dev/docs/annotating_code/supported_annotations/#psalm-internal), so they aren't part of a library's API with [`markAllNonInternalCodeAsApi`](https://psalm.dev/docs/running_psalm/configuration/#markallnoninternalcodeasapi). Mark a test case shipped for the users of a library to extend with [`@api`](https://psalm.dev/docs/annotating_code/supported_annotations/#api-psalm-api) to keep it in the API.
 
@@ -101,19 +101,22 @@ Classes, methods and functions in coverage attributes must exist.
 
 ### Assertion suggestions
 
-Assertions that a dedicated one expresses better are reported as `UnspecificNullAssertion`, `UnspecificBooleanAssertion`, `UnspecificCountAssertion` and `UnspecificEqualsAssertion`. They are errors at `errorLevel="1"` and info at higher levels.
+Assertions that a dedicated one expresses better are reported as `UnspecificNullAssertion`, `UnspecificBooleanAssertion`, `UnspecificCountAssertion`, `UnspecificEqualsAssertion` and `UnspecificEmptyAssertion`. They are errors at `errorLevel="1"` and info at higher levels.
 
 ```php
 self::assertSame(null, $maybe); // UnspecificNullAssertion
 self::assertSame(true, $flag); // UnspecificBooleanAssertion
 self::assertSame(3, count($items)); // UnspecificCountAssertion
 self::assertEquals(1, $int); // UnspecificEqualsAssertion
+self::assertEmpty($int); // UnspecificEmptyAssertion: assertSame(0, $int)
+self::assertNotEmpty($flag); // UnspecificEmptyAssertion: assertTrue($flag)
+self::assertEmpty($string); // no issue
 ```
 
-Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`, and not in traits.
+Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`. It fixes nothing in a trait for count comparisons and empty assertions, and no empty assertion on a nullsafe receiver or one that may not be a test case.
 
 ```bash
-vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion
+vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion,UnspecificEmptyAssertion
 ```
 
 ```php
