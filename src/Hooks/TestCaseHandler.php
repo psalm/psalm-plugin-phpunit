@@ -193,6 +193,10 @@ final class TestCaseHandler implements
             // (or that uses the trait), not from its parents, so every test case gets it.
             $storage->cli_only = true;
 
+            // Psalm takes the typed properties as set by the constructor in every other method, but the constructor of
+            // a test case is final and sets none of them.
+            $storage->suppressed_issues[] = 'RedundantPropertyInitializationCheck';
+
             if (self::hasInitializers($codebase, $storage)) {
                 $storage->suppressed_issues[] = 'MissingConstructor';
             }

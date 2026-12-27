@@ -112,7 +112,7 @@ public function orders(): array { return [[$this->order()]]; } // not fixed, use
 
 ### Test discovery and unused code
 
-Tests, providers and `TestCase` classes are not unused code. Neither is what PHPUnit calls through reflection: TestDox formatters, the comparison method of `assertObjectEquals()` and the extensions of `phpunit.xml`. Properties set in `setUp()` or a `#[Before]` method are initialized (no `MissingConstructor`). Exceptions declared by PHPUnit's API are not `MissingThrowsDocblock`.
+Tests, providers and `TestCase` classes are not unused code. Neither is what PHPUnit calls through reflection: TestDox formatters, the comparison method of `assertObjectEquals()` and the extensions of `phpunit.xml`. Properties set in `setUp()` or a `#[Before]` method are initialized (no `MissingConstructor`), and `isset($this->property)` is allowed for one a test case initializes lazily (no `RedundantPropertyInitializationCheck`). Exceptions declared by PHPUnit's API are not `MissingThrowsDocblock`.
 
 The code of the test suites of `phpunit.xml` and the test cases are [internal](https://psalm.dev/docs/annotating_code/supported_annotations/#psalm-internal), so they aren't part of a library's API with [`markAllNonInternalCodeAsApi`](https://psalm.dev/docs/running_psalm/configuration/#markallnoninternalcodeasapi). Mark a test case shipped for the users of a library to extend with [`@api`](https://psalm.dev/docs/annotating_code/supported_annotations/#api-psalm-api) to keep it in the API.
 
