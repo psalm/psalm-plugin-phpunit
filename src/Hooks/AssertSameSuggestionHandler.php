@@ -9,7 +9,9 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Expr\UnaryMinus;
 use PhpParser\Node\Identifier;
+use PhpParser\Node\Scalar\Int_;
 use Psalm\CodeLocation;
 use Psalm\FileManipulation;
 use Psalm\PhpUnitPlugin\Fix\AssertCountFix;
@@ -23,9 +25,10 @@ use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterMethodCallAnalysisEvent;
 
 /**
- * Suggests the dedicated assertion for assertSame(null|true|false, ...) and assertSame(n, count(...)) in either
- * argument order, and assertSame() over assertEquals() when both arguments are of the same scalar type. Psalter
- * fixes them (see Plugin::getFixableIssues()), a count one only in the usual argument order.
+ * Suggests the dedicated assertion for assertSame(null|true|false, ...) in either argument order,
+ * assertSame(n, count(...)) and assertSame(count(...), 3), and assertSame() over assertEquals() when both arguments
+ * are of the same scalar type. Psalter fixes them (see Plugin::getFixableIssues()), a count one only in the usual
+ * argument order.
  */
 final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterface
 {
@@ -59,9 +62,12 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         }
 
         [$expected, $actual] = [$args[0]->value, $args[1]->value];
-        // assertSame($flag, true), assertSame(count($items), 3): the literal goes first, the count() call last
+        // assertSame($flag, true), assertSame(count($items), 3): the literal goes first, the count() call last.
+        // In assertSame(count($items), $n) the count() call is the expected value.
         $swapped = self::literalName($expected) === null
-            && (self::literalName($actual) !== null || AssertCall::isCount($expected, $event));
+            && (self::literalName($actual) !== null
+                || ((self::isIntLiteral($actual) || AssertCall::isCount($actual, $event))
+                    && AssertCall::isCount($expected, $event)));
         if ($swapped) {
             [$expected, $actual] = [$actual, $expected];
         }
@@ -148,6 +154,14 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         $name = $expr instanceof ConstFetch ? \strtolower($expr->name->toString()) : null;
 
         return \in_array($name, ['null', 'true', 'false'], true) ? $name : null;
+    }
+
+    /**
+     * @psalm-mutation-free
+     */
+    private static function isIntLiteral(Expr $expr): bool
+    {
+        return ($expr instanceof UnaryMinus ? $expr->expr : $expr) instanceof Int_;
     }
 
     /**

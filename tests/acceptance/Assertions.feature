@@ -221,6 +221,57 @@ Feature: Assertions
       | UnspecificCountAssertion   | Use assertNotCount() instead of assertNotEquals(count(...), ...) | 16   |
     And I see no other errors
 
+  Scenario: count() as the expected value does not suggest assertCount
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        /** @param list<string> $templates */
+        #[\PHPUnit\Framework\Attributes\TestWith([['a', 'b'], '<form><form>'])]
+        public function testForms(array $templates, string $html): void {
+          $this->assertSame(count($templates), substr_count($html, '<form'));
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: count() as the first argument suggests assertCount only for an int literal or another count()
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        private const TWO = 2;
+
+        public function testOrder(): void {
+          $int = random_int(0, 5);
+          $two = 2;
+          $lines = array_fill(0, random_int(1, 5), 'a');
+          $collection = new \ArrayObject($lines);
+          $this->assertSame(count($lines), $int);
+          $this->assertNotSame($collection->count(), $int);
+          $this->assertSame(count($lines), $two);
+          $this->assertSame(count($lines), self::TWO);
+          $this->assertEquals(count($lines), $int);
+          $this->assertNotEquals(count($lines), $int);
+          $this->assertSame($int, count($lines));
+          $this->assertNotSame(count($lines), 2);
+          $this->assertEquals(count($lines), 2);
+          $this->assertNotSame(count($lines), -1);
+          $this->assertSame(count($lines), $collection->count());
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                      | Message                                                                          | Line |
+      | UnspecificEqualsAssertion | Use assertSame() instead of assertEquals(), both arguments are of type int       | 17   |
+      | UnspecificEqualsAssertion | Use assertNotSame() instead of assertNotEquals(), both arguments are of type int | 18   |
+      | UnspecificCountAssertion  | Use assertCount() instead of assertSame(..., count(...))                         | 19   |
+      | UnspecificCountAssertion  | Use assertNotCount() instead of assertNotSame(count(...), ...)                   | 20   |
+      | UnspecificCountAssertion  | Use assertCount() instead of assertEquals(count(...), ...)                       | 21   |
+      | UnspecificCountAssertion  | Use assertNotCount() instead of assertNotSame(count(...), ...)                   | 22   |
+      | UnspecificCountAssertion  | Use assertCount() instead of assertSame(count(...), ...)                         | 23   |
+    And I see no other errors
+
   Scenario: assertEquals with different, mixed, nullable or non-scalar arguments is not reported
     Given the config suppresses the issue "NamedArgumentNotAllowed"
     And I have the following code
