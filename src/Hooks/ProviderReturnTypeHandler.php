@@ -136,16 +136,21 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
             }
         }
 
-        // Psalm core checks the body against an inherited @return type, but not against what is `mixed` in it
-        $inherits_mixed = $storage->signature_return_type !== null
-            && !$storage->has_docblock_return_type
-            && $storage->inherited_return_type === true
-            && self::hasMixed($storage->return_type);
-        if (
-            $datasets === []
-            || !self::hasNativeReturnTypeOnly($storage) && !$inherits_mixed && !self::isEmpty($datasets)
-        ) {
+        if ($datasets === []) {
             return null;
+        }
+
+        if (!self::hasNativeReturnTypeOnly($storage) && !self::isEmpty($datasets)) {
+            // Psalm core checks the body against an inherited @return type, but not against what is `mixed` in it.
+            // The storage only has the native type, and a trait method inherits through the class using it.
+            $return_type = $storage->signature_return_type !== null
+                && !$storage->has_docblock_return_type
+                && $storage->inherited_return_type === true
+                ? $codebase->getMethodReturnType((string) $event->getContext()->self . '::' . $method->name->name, $_)
+                : null;
+            if ($return_type === null || !self::hasMixed($return_type)) {
+                return null;
+            }
         }
 
         $resolver = new TypeVariableResolver($codebase);

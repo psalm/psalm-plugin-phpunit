@@ -1382,6 +1382,44 @@ Feature: Data providers
       | InvalidArgument | Argument 1 of NS\MyTestCase::testAmount expects int, '100' provided by NS\MyTestCase::amounts():(array{0: list{'100'}})                                     |
     And I see no other errors
 
+  Scenario: An implementation inheriting a @return type without mixed is reported only for the contract
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return list<array{string}>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /** @psalm-pure */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      final class OtherTestCase extends BaseTestCase {
+        /** @psalm-pure */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                                   |
+      | InvalidArgument | Argument 1 of NS\BaseTestCase::testAmount expects int, string provided by NS\BaseTestCase::amounts():(list<list{string}>) |
+    And I see no other errors
+
   Scenario: The flags of an inherited #[DataProvider] apply to the implementation
     Given PHPUnit identifies as version "13.2.0"
     And PHPUnit declares the DataProvider flags
