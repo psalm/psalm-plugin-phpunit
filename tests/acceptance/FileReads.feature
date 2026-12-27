@@ -1,7 +1,7 @@
 Feature: FileReads
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario Outline: An overlay of a PHPUnit configuration is refused as a file the plugin reads
     Given I have the following code in "<file>"

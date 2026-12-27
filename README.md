@@ -30,7 +30,7 @@ Plugin issues are suppressed by name: `<PluginIssue name="MissingParentCall" err
 
 ### Data providers and datasets
 
-Providers (`#[DataProvider]`, `#[DataProviderExternal]`, `#[DataProviderClosure]`, `@dataProvider`) and their datasets, as well as `#[TestWith]` and `#[TestWithJson]` datasets, are checked against the test method. A provider that is not `public static` is an `InvalidDataProvider`. Named datasets are matched to parameters by name (`InvalidNamedArgument`, `TooFewArguments`). Parameters take the types of provider datasets.
+Providers (`#[DataProvider]`, `#[DataProviderExternal]`, `#[DataProviderClosure]`) and their datasets, as well as `#[TestWith]` and `#[TestWithJson]` datasets, are checked against the test method. A provider that is not `public static` is an `InvalidDataProvider`. Named datasets are matched to parameters by name (`InvalidNamedArgument`, `TooFewArguments`). Parameters take the types of provider datasets.
 
 ```php
 public static function amounts(): iterable
@@ -92,7 +92,7 @@ strtoupper($name); // no UnusedFunctionCall
 
 ### Coverage targets
 
-Classes, methods and functions in coverage attributes (and `@covers` on PHPUnit 11 and older) must exist.
+Classes, methods and functions in coverage attributes must exist.
 
 ```php
 #[CoversMethod(Invoice::class, 'totl')] // UndefinedMethod
@@ -133,7 +133,7 @@ $mailer->method('sendd'); // UndefinedMethod
 
 ### Docblock metadata
 
-PHPUnit 12 and newer ignore docblock metadata, so it is an `IgnoredDocblockMetadata`. On older versions, annotations PHPUnit cannot parse (`@dataProvider` with no value) are an `InvalidPhpUnitAnnotation`.
+PHPUnit 12 and newer ignore docblock metadata, so it is an `IgnoredDocblockMetadata`.
 
 ```php
 /** @test */ // IgnoredDocblockMetadata

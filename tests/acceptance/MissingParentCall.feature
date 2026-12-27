@@ -1,7 +1,7 @@
 Feature: Missing parent calls
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: setUp without a call to the parent is reported
     Given I have the following code

@@ -1,7 +1,7 @@
 Feature: Test parameter narrowing
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Test parameters are narrowed to the types of their data provider
     Given I have the following code
@@ -15,9 +15,7 @@ Feature: Test parameter narrowing
           return ['some data' => ['data' => ['foo' => 'bar', 'bar' => 'foo']]];
         }
 
-        /**
-         * @dataProvider getData
-         */
+        #[\PHPUnit\Framework\Attributes\DataProvider('getData')]
         public function testSomething(array $data): void {
           /** @psalm-check-type-exact $data = array<string, string> */
           foreach ($data as $key => $value) {
@@ -73,14 +71,6 @@ Feature: Test parameter narrowing
       }
 
       final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider External::provide
-         */
-        public function testSomething(mixed $name): void {
-          /** @psalm-check-type-exact $name = string */
-          $this->assertTrue(true);
-        }
-
         #[Attributes\DataProviderExternal(External::class, 'provide')]
         public function testAttribute(mixed $name): void {
           /** @psalm-check-type-exact $name = string */
@@ -302,33 +292,6 @@ Feature: Test parameter narrowing
            * @psalm-check-type-exact $float = float
            * @psalm-check-type-exact $either = int
            */
-          $this->assertTrue(true);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: Docblock providers are ignored when the test has a PHPUnit attribute
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes;
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          yield [1];
-        }
-
-        /**
-         * @dataProvider provide
-         */
-        #[Attributes\Test]
-        public function something(mixed $number): void {
-          /** @psalm-check-type-exact $number = mixed */
           $this->assertTrue(true);
         }
       }
@@ -688,42 +651,6 @@ Feature: Test parameter narrowing
       | Trace | $value: mixed   |
     And I see no other errors
 
-  Scenario: Test parameters are not narrowed when a PHPUnit attribute makes PHPUnit ignore the @test docblock
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes;
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{int}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          yield [1];
-        }
-
-        /**
-         * @test
-         */
-        #[Attributes\DataProvider('provide')]
-        public function ignoredDocblock(mixed $value): void {
-          /** @psalm-check-type-exact $value = mixed */
-          $this->assertTrue(true);
-        }
-
-        /**
-         * @test
-         * @dataProvider provide
-         */
-        public function docblockOnly(mixed $value): void {
-          /** @psalm-check-type-exact $value = int */
-          $this->assertTrue(true);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
   Scenario: Test parameters follow the visibility a trait method is imported with
     Given I have the following code
       """
@@ -809,9 +736,7 @@ Feature: Test parameter narrowing
       }
 
       final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider Payload::provide
-         */
+        #[\PHPUnit\Framework\Attributes\DataProviderExternal(Payload::class, 'provide')]
         public function testSomething(mixed $payload): void {
           /** @psalm-check-type-exact $payload = Payload */
           $this->assertTrue(true);

@@ -36,8 +36,8 @@ Layout:
 - `src/Hooks/IntersectionMockReturnTypeProvider.php`: the `MethodReturnTypeProviderInterface` hook that types
   `createMockForIntersectionOfInterfaces()` and `createStubForIntersectionOfInterfaces()`.
 - `src/Hooks/DocblockMetadataHandler.php`, `src/Issue/IgnoredDocblockMetadata.php` and
-  `src/PhpUnitVersion.php`: on PHPUnit 12 and newer (`PHPUnit\Runner\Version::majorVersionNumber()`) docblock
-  metadata is ignored by PHPUnit, so the plugin reports it and stops honouring it in `TestCaseHandler`.
+  `src/DocblockSpecials.php`: PHPUnit ignores docblock metadata, so the plugin only reports it.
+- `src/PhpUnitVersion.php`: the behaviour that differs between the supported versions of PHPUnit.
 - `src/Hooks/MissingParentCallHandler.php` and `src/Issue/MissingParentCall.php`: the
   `AfterClassLikeAnalysis` hook and plugin issue for `setUp()`-style overrides without a `parent::` call.
 - `src/Hooks/FixtureMethodOverrideHandler.php`: registered only for the plugin option
@@ -56,6 +56,15 @@ Domain skills (load them before touching the area):
 - `plugin-repro`: scratch-project repros, base vs branch, comparing Psalm versions
 - `pr-description`: the PR description format, and reformatting existing descriptions
 
+## Supported PHPUnit versions
+
+PHPUnit 12 and newer (`conflict` in `composer.json`), so attributes are the only metadata. Never add code, scenarios
+or fixtures for PHPUnit 11 and older, nor read `@test`, `@dataProvider` and other docblock tags as metadata:
+`DocblockMetadataHandler` reports them as `IgnoredDocblockMetadata`.
+
+`composer.json` still allows PHP 8.2, because `psalm.phar`, which bundles the plugin, is built with it. PHPUnit 12
+requires PHP 8.3, so CI starts there: don't use PHP 8.3 syntax or functions in `src/`.
+
 ## Fixing bugs and writing features
 
 These come first, before every other rule here:
@@ -64,27 +73,25 @@ These come first, before every other rule here:
    one input that showed it. If the same mistake exists elsewhere (sibling hooks, other
    call sites, the stub), fix it there too.
 2. **Think through every way the change could cause bugs**, in edge cases and ordinary
-   ones: other callers of the changed code, traits and inherited test cases, PHPUnit
-   `#[Attribute]` vs docblock annotations, other PHP and PHPUnit versions, other Psalm
-   versions (see "Psalm versions"), analysis of a single file. Check each one by adding
-   a scenario.
+   ones: other callers of the changed code, traits and inherited test cases, other PHP and
+   supported PHPUnit versions, other Psalm versions (see "Psalm versions"), analysis of a
+   single file. Check each one by adding a scenario.
 3. **Add an explicit scenario for each of those cases**, not only for the reported bug.
 
 ## Validating changes: CI, then a single scenario locally
 
 CI (`.github/workflows/ci.yml`) is the source of truth:
-- `psalm` (PHP 8.2): `COMPOSER_ROOT_VERSION=dev-master composer update --prefer-dist`, then
+- `psalm` (PHP 8.3): `COMPOSER_ROOT_VERSION=dev-master composer update --prefer-dist`, then
   `vendor/bin/psalm --output-format=github --shepherd` on `src/`.
 - `php-cs-fixer`: `vendor/bin/php-cs-fixer check --diff`. `composer check` runs PHP-CS-Fixer and Psalm.
 - `test-static-analysis` (PHP 8.2): `cd tools/behat && composer install && vendor/bin/psalm`, then
   `php tools/behat/lint-features.php` (see "Tests").
-- `tests`: deps high/low/stable × PHP 8.2 and 8.4 on pull requests, PHP 8.2 to 8.4 on pushes,
-  the weekly schedule and manual runs (8.4 low excluded). `composer update` (plus
+- `tests`: deps high/low/stable × PHP 8.3 and 8.4 (8.4 low excluded). `composer update` (plus
   `--prefer-lowest` or `--prefer-stable`) at the root **and** in `tools/behat`, then
   `tools/behat/behat-parallel.sh`: one Behat process per scenario, one per CPU at a time,
   printing the output of failed scenarios only.
 
-`gh` and the logs show the job names ("Static analysis", "Code style", "Test on 8.2 - high
+`gh` and the logs show the job names ("Static analysis", "Code style", "Test on 8.3 - high
 deps"), not these YAML ids.
 
 Locally:
@@ -207,9 +214,8 @@ workaround explicitly in the report.
     exact type **and** exact full message. Matched issues are removed;
   - `And I see no other errors`: nothing is left over. Without it, extra issues pass silently;
   - `Given PHPUnit identifies as version "12.5.0"` loads a fake `PHPUnit\Runner\Version` through the
-    config's `autoloader` (the file is deleted after the scenario). The feature files pin `11.5.0` in
-    their Background, so docblock scenarios do not depend on the installed PHPUnit; scenarios for 12 and
-    newer override it;
+    config's `autoloader` (the file is deleted after the scenario). The feature files pin `12.0.0`,
+    the lowest supported version, in their Background; scenarios for the behaviour of a newer one override it;
   - `Given PHPUnit declares the DataProviderClosure attribute` adds `tools/behat/stubs/DataProviderClosure.phpstub`
     to the config, as the real attribute only exists since PHPUnit 13.1 (use it with version `13.1.0`);
   - `Given PHPUnit declares the DataProvider flags` adds `tools/behat/stubs/DataProviderFlags.phpstub`: the
