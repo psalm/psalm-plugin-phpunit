@@ -713,3 +713,31 @@ Feature: External data providers
       | Type                 | Message                                                                                                                                      |
       | ArgumentTypeCoercion | Argument 1 of PHPUnit\Framework\Attributes\DataProviderExternal::__construct expects class-string, but parent type 'NS\\\\External' provided |
     And I see no other errors
+
+  Scenario: An external provider declared to return an empty array is reported
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProviderExternal;
+
+      final class Datasets {
+        /**
+         * @return array{}
+         * @psalm-pure
+         */
+        public static function none(): array {
+          return [];
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        #[DataProviderExternal(Datasets::class, 'none')]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message |
+      | InvalidDataProvider | NS\Datasets::none() provides no datasets for NS\MyTestCase::testSomething |
+    And I see no other errors

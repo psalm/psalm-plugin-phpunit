@@ -36,7 +36,8 @@ final class Context implements BehatContext
     /** @var list<string> */
     private array $ignoredPackages = [];
     private ?string $phpunitVersion = null;
-    private bool $declaresDataProviderClosure = false;
+    /** @var list<string> file names in tools/behat/stubs */
+    private array $phpunitStubs = [];
     private bool $marksAllNonInternalCodeAsApi = false;
     private string $codePreamble = self::DEFAULT_PREAMBLE;
     private bool $hasWindowsLineEndings = false;
@@ -221,7 +222,16 @@ final class Context implements BehatContext
     #[Given('PHPUnit declares the DataProviderClosure attribute')]
     public function phpunitDeclaresTheDataProviderClosureAttribute(): void
     {
-        $this->declaresDataProviderClosure = true;
+        $this->phpunitStubs[] = 'DataProviderClosure.phpstub';
+    }
+
+    /**
+     * The flags of the attributes are declared since PHPUnit 12.4 and 13.2.
+     */
+    #[Given('PHPUnit declares the DataProvider flags')]
+    public function phpunitDeclaresTheDataProviderFlags(): void
+    {
+        $this->phpunitStubs[] = 'DataProviderFlags.phpstub';
     }
 
     /**
@@ -272,11 +282,12 @@ final class Context implements BehatContext
             }
             $extra .= "  </ignoreExceptions>\n";
         }
-        if ($this->declaresDataProviderClosure) {
-            $extra .= \sprintf(
-                "  <stubs><file name=\"%s\"/></stubs>\n",
-                self::xml(__DIR__ . '/../stubs/DataProviderClosure.phpstub'),
-            );
+        if ($this->phpunitStubs !== []) {
+            $extra .= "  <stubs>\n";
+            foreach ($this->phpunitStubs as $stub) {
+                $extra .= \sprintf("    <file name=\"%s\"/>\n", self::xml(__DIR__ . '/../stubs/' . $stub));
+            }
+            $extra .= "  </stubs>\n";
         }
 
         $ignoredFiles = '<directory name="../../vendor"/>';

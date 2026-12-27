@@ -6,6 +6,7 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 
 use function count;
 
+use PhpParser\BuilderFactory;
 use PhpParser\Node;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\AttributeGroup;
@@ -41,12 +42,16 @@ use PHPUnit\Framework\Attributes\DependsUsingShallowClone;
 use PHPUnit\Framework\Attributes\PostCondition;
 use PHPUnit\Framework\Attributes\PreCondition;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\TestWithJson;
 use Psalm\Aliases;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
+use Psalm\Internal\Analyzer\Statements\Expression\SimpleTypeInferer;
 use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\Internal\MethodIdentifier;
+use Psalm\Internal\Provider\NodeDataProvider;
 use Psalm\Internal\Type\Comparator\TypeComparisonResult;
 use Psalm\Internal\Type\Comparator\UnionTypeComparator;
 use Psalm\Internal\Type\TemplateResult;
@@ -552,7 +557,11 @@ final class TestCaseHandler implements
 
             $providers = self::getDataProviders($stmt_method, $method_aliases, $aliases, $class_storage);
             $closure_providers = self::getClosureProviders($stmt_method, $method_aliases);
-            if ($providers === [] && $closure_providers === []) {
+            // PHPUnit ignores #[TestWith] next to any data provider
+            $test_with = self::countProviderAttributes($stmt_method, $method_aliases) === 0
+                ? self::getTestWithDatasets($codebase, $stmt_method, $method_aliases, $method_storage)
+                : [];
+            if ($providers === [] && $closure_providers === [] && $test_with === []) {
                 continue;
             }
 
@@ -579,10 +588,13 @@ final class TestCaseHandler implements
              *     location: CodeLocation,
              *     return_type_location: CodeLocation,
              *     return_type_suppressions: array<array-key, string>,
-             *     hint: string
+             *     hint: string,
+             *     validates_count: bool
              * }> $provided_types
              */
             $provided_types = [];
+            /** @var list<array{int, string, CodeLocation}> $empty_providers line, name and location */
+            $empty_providers = [];
             foreach ($providers as $provider) {
                 $provider_docblock_location = $method_storage->location->setCommentLine($provider['line']);
 
@@ -671,20 +683,21 @@ final class TestCaseHandler implements
 
                 $provider_hint = '';
                 $provider_types = [$provider_return_type];
-                if (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
-                    // A trait method is analysed with each class using it, other methods only with their own class
-                    $provider_analysed_here = $provider_class_storage->is_trait
-                        ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
-                        : $provider_class_storage->name === $class_storage->name;
-                    $inferred_types = $provider_analysed_here
-                        ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
-                        : null;
-
-                    if ($inferred_types !== null) {
-                        $provider_types = $inferred_types;
-                    } else {
-                        $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
-                    }
+                // A trait method is analysed with each class using it, other methods only with their own class
+                $provider_analysed_here = $provider_class_storage->is_trait
+                    ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
+                    : $provider_class_storage->name === $class_storage->name;
+                $inferred_types = $provider_analysed_here
+                    ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
+                    : null;
+                // Of a provider with a @return type they are only kept when empty, as its datasets never exist
+                if ($inferred_types !== null) {
+                    $provider_types = $inferred_types;
+                } elseif (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
+                    $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
+                }
+                if (ProviderReturnTypeHandler::isEmpty($provider_types)) {
+                    $empty_providers[] = [$provider['line'], $provider_method_id . '()', $provider_docblock_location];
                 }
 
                 $provider_return_type_location = $codebase->getMethodReturnTypeLocation($provider_method_id);
@@ -709,6 +722,7 @@ final class TestCaseHandler implements
                         'return_type_location' => $provider_return_type_location,
                         'return_type_suppressions' => $return_type_suppressions,
                         'hint' => $provider_hint,
+                        'validates_count' => $provider['validates_count'],
                     ];
                 }
             }
@@ -724,7 +738,7 @@ final class TestCaseHandler implements
                     );
                 }
 
-                $closure_return_type = DataProviderClosureHandler::returnType($method_storage, $closure['position']);
+                $closure_return_type = DatasetTypeHandler::dataType($method_storage, $closure['position']);
                 if ($closure_return_type === null) {
                     continue;
                 }
@@ -737,6 +751,49 @@ final class TestCaseHandler implements
                     'return_type_location' => $closure_location,
                     'return_type_suppressions' => $test_suppressions,
                     'hint' => '',
+                    'validates_count' => $closure['validates_count'],
+                ];
+                if ($closure_return_type->isEmptyArray()) {
+                    $empty_providers[] = [$closure['line'], '#[DataProviderClosure]', $closure_location];
+                }
+            }
+
+            // PHPUnit errors only when no provider of the test has a dataset. An abstract test case doesn't run,
+            // and its subclasses may override the provider.
+            if (
+                $empty_providers !== []
+                && \count($empty_providers) === \max(
+                    \count($providers),
+                    self::countProviderAttributes($stmt_method, $method_aliases),
+                )
+                && !\in_array(true, \array_column($providers, 'skips_when_empty'), true)
+                && !$class_storage->abstract
+            ) {
+                [, $provider_name, $location] = \min($empty_providers);
+                IssueBuffer::accepts(new InvalidDataProvider(
+                    $provider_name . ' provides no datasets for ' . $method_name,
+                    $location,
+                ), $test_suppressions);
+            }
+
+            foreach ($test_with as $dataset) {
+                $dataset_location = $method_storage->location->setCommentLine($dataset['line']);
+                if (self::hasPositionalAfterNamed($dataset['type'])) {
+                    IssueBuffer::accepts(new Issue\InvalidNamedArgument(
+                        'Cannot use positional argument after named argument in the dataset of ' . $dataset['name'],
+                        $dataset_location,
+                    ), $test_suppressions);
+                }
+
+                $provided_types[] = [
+                    'name' => $dataset['name'],
+                    // checked as a provider of this one dataset
+                    'type' => new Type\Union([Type\Atomic\TKeyedArray::make([$dataset['type']], is_list: true)]),
+                    'location' => $dataset_location,
+                    'return_type_location' => $dataset_location,
+                    'return_type_suppressions' => $test_suppressions,
+                    'hint' => '',
+                    'validates_count' => true,
                 ];
             }
 
@@ -746,6 +803,8 @@ final class TestCaseHandler implements
                 $class_storage->name,
                 $class_storage->name . '::' . $method_name_lc,
             );
+            $last_param = \array_slice($params, -1)[0] ?? null;
+            $is_variadic = $last_param !== null && $last_param->is_variadic;
 
             foreach ($provided_types as $provided) {
                 $provider_name = $provided['name'];
@@ -987,16 +1046,44 @@ final class TestCaseHandler implements
                 /** @var Type\Atomic\TArray|Type\Atomic\TKeyedArray $dataset_type */
                 $dataset_type = self::getAtomics($provider_return_type->type_params[1])['array'];
 
+                if ($dataset_type instanceof Type\Atomic\TArray && $dataset_type->isEmptyArray()) {
+                    if (($method_storage->required_param_count ?? 0) > $dependency_values) {
+                        IssueBuffer::accepts(new Issue\TooFewArguments(
+                            'Too few arguments for ' . $method_name . ' - expecting at least 1, but saw 0 provided by '
+                            . $provider_name . ':(' . $provider_return_type_string . ')',
+                            $provider_docblock_location,
+                            $method_name,
+                        ), $test_suppressions);
+                    }
+                    continue;
+                }
+
+                // PHPUnit counts the values of the dataset, before those of depended-upon tests are appended.
+                // A required string key without a parameter is already an InvalidNamedArgument.
+                if (
+                    $provided['validates_count']
+                    && !$is_variadic
+                    && $dataset_type instanceof Type\Atomic\TKeyedArray
+                    && $dataset_type->getMinCount() > \count($params)
+                    && !self::hasStringKeys($dataset_type, required_only: true)
+                    && PhpUnitVersion::reportsTooManyDatasetValues()
+                ) {
+                    IssueBuffer::accepts(new Issue\TooManyArguments(
+                        'Too many arguments for ' . $method_name . ' - expecting ' . \count($params)
+                        . ' but saw ' . $dataset_type->getMinCount() . ' provided by ' . $provider_name
+                        . ':(' . $provider_return_type_string . ')',
+                        $provider_docblock_location,
+                        $method_name,
+                    ), $test_suppressions);
+                }
+
                 if ($dataset_type instanceof Type\Atomic\TArray) {
                     // The dataset length is unknown, so assume the trailing params receive the return values
                     // of depended-upon tests, unless a variadic param could consume them.
-                    $last_param = \array_slice($params, -1)[0] ?? null;
                     $provider_params = \array_slice(
                         $params,
                         0,
-                        $last_param !== null && $last_param->is_variadic
-                            ? null
-                            : \max(0, \count($params) - $dependency_values),
+                        $is_variadic ? null : \max(0, \count($params) - $dependency_values),
                     );
                     // check that all of the required (?) params accept value type
                     $potential_argument_type = $dataset_type->type_params[1];
@@ -1074,9 +1161,8 @@ final class TestCaseHandler implements
                     // PHPUnit appends the return values of depended-upon tests right after the dataset, so the
                     // dataset certainly supplies only the positions that the required params need beyond them.
                     // A trailing variadic param could consume them as well.
-                    $last_param = \array_slice($params, -1)[0] ?? null;
                     $tail_checked_until = \count($params);
-                    if ($dependency_values > 0 && ($last_param === null || !$last_param->is_variadic)) {
+                    if ($dependency_values > 0 && !$is_variadic) {
                         $tail_checked_until = ($method_storage->required_param_count ?? $tail_checked_until)
                             - $dependency_values;
                     }
@@ -1384,6 +1470,33 @@ final class TestCaseHandler implements
         }
     }
 
+    /**
+     * The shape of a literal keeps the order of its keys, one declared in a docblock may not.
+     *
+     * @psalm-mutation-free
+     */
+    private static function hasPositionalAfterNamed(Type\Union $dataset): bool
+    {
+        $shape = \count($dataset->getAtomicTypes()) === 1 ? $dataset->getSingleAtomic() : null;
+        if (!$shape instanceof Type\Atomic\TKeyedArray || $shape->from_docblock) {
+            return false;
+        }
+
+        $named = false;
+        foreach ($shape->properties as $key => $value) {
+            if ($value->possibly_undefined) {
+                continue;
+            }
+            if (\is_string($key)) {
+                $named = true;
+            } elseif ($named) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @psalm-pure */
     public static function hasStringKeys(Type\Atomic\TKeyedArray $dataset_type, bool $required_only = false): bool
     {
@@ -1536,7 +1649,7 @@ final class TestCaseHandler implements
      * $aliases resolve the attribute names and the arguments of #[DataProviderExternal]. The "Class::method"
      * references of docblock tags are resolved with $reference_aliases (of the analysed file).
      *
-     * @return list<array{line: int, class: string|null, method: string, external: bool}>
+     * @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}>
      *     class is null for a provider of the test's own class
      */
     private static function getDataProviders(
@@ -1558,44 +1671,45 @@ final class TestCaseHandler implements
         ];
     }
 
-    /** @return list<array{line: int, class: string|null, method: string, external: bool}> */
+    /** @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}> */
     private static function getAttributeDataProviders(
         ClassMethod $method,
         Aliases $aliases,
         ClassLikeStorage $class,
     ): array {
-        $references = self::attributeValue($method, $aliases, DataProvider::class);
-        // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
-        $providers = \array_map(
-            static fn(array $entry): array => [
-                'line' => $entry[0],
-                'class' => null,
-                'method' => $entry[1],
-                'external' => false,
-            ],
-            $references ?? [],
-        );
-
+        $providers = [];
         foreach ($method->getAttrGroups() as $group) {
             foreach ($group->attrs as $attribute) {
                 $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if ($attribute_class !== DataProviderExternal::class) {
+                $external = $attribute_class === DataProviderExternal::class;
+                if (!$external && $attribute_class !== DataProvider::class) {
                     continue;
                 }
 
                 $args = self::attributeArguments($attribute);
-
-                $class_name = self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class);
-                $method_name = $args['methodName'] ?? $args[1] ?? null;
-                if ($class_name === null || !$method_name instanceof String_) {
+                $position = $external ? 1 : 0;
+                // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
+                $class_name = $external
+                    ? self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class)
+                    : null;
+                $method_name = $args['methodName'] ?? $args[$position] ?? null;
+                if (($external && $class_name === null) || !$method_name instanceof String_) {
                     continue;
                 }
 
                 $providers[] = [
-                    'line' => $attribute->getStartLine(),
+                    'line' => ($external ? $attribute : $method_name)->getStartLine(),
                     'class' => $class_name,
                     'method' => $method_name->value,
-                    'external' => true,
+                    'external' => $external,
+                    'validates_count' => self::isAbsentOr(
+                        $args['validateArgumentCount'] ?? $args[$position + 1] ?? null,
+                        'true',
+                    ),
+                    'skips_when_empty' => !self::isAbsentOr(
+                        $args['skipWhenEmpty'] ?? $args[$position + 2] ?? null,
+                        'false',
+                    ),
                 ];
             }
         }
@@ -1603,11 +1717,78 @@ final class TestCaseHandler implements
         return $providers;
     }
 
+    /** Whether an optional argument is left out or is the literal constant */
+    private static function isAbsentOr(?Expr $expression, string $constant): bool
+    {
+        return $expression === null
+            || ($expression instanceof Expr\ConstFetch && $expression->name->toLowerString() === $constant);
+    }
+
+    /**
+     * @return list<array{line: int, name: string, type: Type\Union}> datasets with a known type
+     */
+    private static function getTestWithDatasets(
+        Codebase $codebase,
+        ClassMethod $method,
+        Aliases $aliases,
+        MethodStorage $storage,
+    ): array {
+        $datasets = [];
+        foreach ($method->getAttrGroups() as $group) {
+            foreach ($group->attrs as $attribute) {
+                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
+                $args = self::attributeArguments($attribute);
+                $type = null;
+                if ($attribute_class === TestWith::class) {
+                    $name = '#[TestWith]';
+                    $data = $args['data'] ?? $args[0] ?? null;
+                    if ($data !== null) {
+                        $type = DatasetTypeHandler::dataType($storage, $data->getStartFilePos());
+                    }
+                } elseif ($attribute_class === TestWithJson::class) {
+                    $name = '#[TestWithJson]';
+                    $json = $args['json'] ?? $args[0] ?? null;
+                    // Psalm doesn't type a long string as a literal
+                    $string = $json instanceof String_ ? $json->value : null;
+                    if ($string === null && $json !== null) {
+                        $json_type = DatasetTypeHandler::dataType($storage, $json->getStartFilePos());
+                        $string = $json_type !== null && $json_type->isSingleStringLiteral()
+                            ? $json_type->getSingleStringLiteral()->value
+                            : null;
+                    }
+                    /** @var mixed $values */
+                    $values = $string === null ? null : \json_decode($string, true);
+                    if (\is_array($values)) {
+                        $type = SimpleTypeInferer::infer(
+                            $codebase,
+                            new NodeDataProvider(),
+                            (new BuilderFactory())->val($values),
+                            $aliases,
+                        );
+                    }
+                } else {
+                    continue;
+                }
+
+                // Psalm reports an argument that is not an array itself
+                if ($type !== null && $type->isArray()) {
+                    $datasets[] = [
+                        'line' => $attribute->getStartLine(),
+                        'name' => $name,
+                        'type' => $type,
+                    ];
+                }
+            }
+        }
+
+        return $datasets;
+    }
+
     /**
      * The closure of each #[DataProviderClosure] whose argument is a literal closure, by the start offset that
-     * DataProviderClosureHandler keys its return type by.
+     * DatasetTypeHandler keys its return type by.
      *
-     * @return list<array{line: int, position: int, statements: array<array-key, Node\Stmt>}>
+     * @return list<array{line: int, position: int, statements: array<array-key, Node\Stmt>, validates_count: bool}>
      */
     private static function getClosureProviders(ClassMethod $method, Aliases $aliases): array
     {
@@ -1628,6 +1809,10 @@ final class TestCaseHandler implements
                         'statements' => $closure instanceof Expr\Closure
                             ? $closure->stmts
                             : [new Return_($closure->expr)],
+                        'validates_count' => self::isAbsentOr(
+                            $args['validateArgumentCount'] ?? $args[1] ?? null,
+                            'true',
+                        ),
                     ];
                 }
             }
@@ -1642,7 +1827,7 @@ final class TestCaseHandler implements
      *
      * @psalm-mutation-free
      *
-     * @return array{line: int, class: string|null, method: string, external: bool}
+     * @return array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}
      */
     private static function parseProviderReference(int $line, string $reference, Aliases $aliases): array
     {
@@ -1655,6 +1840,8 @@ final class TestCaseHandler implements
             'class' => isset($parts[1]) ? Type::getFQCLNFromString($parts[0], $aliases) : null,
             'method' => $method,
             'external' => false,
+            'validates_count' => true,
+            'skips_when_empty' => false,
         ];
     }
 

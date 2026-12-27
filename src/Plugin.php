@@ -59,8 +59,8 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
         class_exists(Hooks\DataProviderNarrowingHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\DataProviderNarrowingHandler::class);
 
-        class_exists(Hooks\DataProviderClosureHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\DataProviderClosureHandler::class);
+        class_exists(Hooks\DatasetTypeHandler::class, true);
+        $psalm->registerHooksFromClass(Hooks\DatasetTypeHandler::class);
 
         class_exists(Hooks\ProviderReturnTypeHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\ProviderReturnTypeHandler::class);
