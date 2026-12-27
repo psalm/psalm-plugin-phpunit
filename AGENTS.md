@@ -7,8 +7,11 @@ Remotes: `origin` = psalm/psalm-plugin-phpunit. PR branches go to your own fork'
 (find it with `git remote -v` and `gh api user --jq .login`; add it if missing). Never push
 PR branches to `origin`.
 
-Layout:
-- `src/Plugin.php`: entry point. Registers `stubs/TestCase.phpstub` and `Hooks\TestCaseHandler`.
+Layout (a class goes to the directory of its role, only the entry point and its options are at the root of `src/`):
+- `src/Hooks/` listens to Psalm and decides what to report, `src/Issue/` has the issues and what suppresses them,
+  `src/Fix/` builds the Psalter edits, `src/Dataset/` matches datasets to parameters, and `src/PhpUnit/` describes how
+  PHPUnit itself behaves.
+- `src/Plugin.php`: entry point. Registers `stubs/TestCase.phpstub` and the hooks.
 - `src/Hooks/TestCaseHandler.php`: all the hooks (`AfterClassLikeVisit`,
   `AfterClassLikeAnalysis`, `AfterCodebasePopulated`, `AfterMethodCallAnalysis`).
 - `src/Hooks/TestSuiteFileHandler.php`: the `BeforeFileAnalysis` hook that marks the files of the `phpunit.xml`
@@ -43,14 +46,13 @@ Layout:
   `->method('typo')` on mocks and stubs as `UndefinedMethod`, and the `AfterMethodCallAnalysis` hook that does the
   same for the names given to `createPartialMock()`, `onlyMethods()` and the `createConfigured*()` factories.
   The latter also reports a `willReturn()` value that the native return type of the method rejects, which
-  `src/PhpUnit/MockedReturnType.php` compares the way PHPUnit does. `src/PhpUnit/` is the home of classes that
-  describe how PHPUnit itself behaves.
+  `src/PhpUnit/MockedReturnType.php` compares the way PHPUnit does.
 - `src/Hooks/IntersectionMockReturnTypeProvider.php`: the `MethodReturnTypeProviderInterface` hook that types
   `createMockForIntersectionOfInterfaces()` and `createStubForIntersectionOfInterfaces()`.
 - `src/Hooks/DocblockMetadataHandler.php`, `src/Issue/IgnoredDocblockMetadata.php` and
-  `src/DocblockSpecials.php`: PHPUnit ignores docblock metadata, so the plugin only reports it.
+  `src/PhpUnit/DocblockSpecials.php`: PHPUnit ignores docblock metadata, so the plugin only reports it.
 - `src/Issue/IgnoredTestWith.php`: reported by `TestCaseHandler` for `#[TestWith]` datasets next to a data provider.
-- `src/PhpUnitVersion.php`: the behaviour that differs between the supported versions of PHPUnit.
+- `src/PhpUnit/PhpUnitVersion.php`: the behaviour that differs between the supported versions of PHPUnit.
 - `src/Hooks/ReflectionUseHandler.php`: the hooks that mark what PHPUnit reaches through reflection as used: the
   method `assertObjectEquals()` calls and the extensions of `phpunit.xml`. `TestCaseHandler` does it for the metadata
   of tests (hooks, providers, TestDox formatters).
@@ -58,7 +60,8 @@ Layout:
   `AfterClassLikeAnalysis` hook and plugin issue for `setUp()`-style overrides without a `parent::` call.
 - `src/Hooks/FixtureMethodOverrideHandler.php`: registered only for the plugin option
   `ensureOverrideAttributeOnFixtureMethods` = `false`. Suppresses `MissingOverrideAttribute` on `setUp()`-style
-  overrides that call `parent::`. `src/PluginConfig.php` reads the options, `src/FixtureMethods.php` lists the methods.
+  overrides that call `parent::`. `src/PluginConfig.php` reads the options, `src/PhpUnit/FixtureMethods.php` lists the
+  methods.
 - `stubs/TestCase.phpstub`: declares the constructor of `TestCase` (see the stub) and makes `assertNotEmpty()`
   narrow its argument.
 - `tests/acceptance/*.feature`: the Behat scenarios, the only test suite that CI runs. One file per area

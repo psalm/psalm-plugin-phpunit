@@ -8,9 +8,9 @@ use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
 use Psalm\CodeLocation;
 use Psalm\IssueBuffer;
-use Psalm\PhpUnitPlugin\DocblockSpecials;
 use Psalm\PhpUnitPlugin\Issue\IgnoredDocblockMetadata;
-use Psalm\PhpUnitPlugin\Suppressions;
+use Psalm\PhpUnitPlugin\Issue\Suppressions;
+use Psalm\PhpUnitPlugin\PhpUnit\DocblockSpecials;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
 
