@@ -23,8 +23,9 @@ use Psalm\Type\Union;
 
 /**
  * Psalm analyses the arguments of attributes but throws the node types away. The data of #[TestWith(...)] and
- * #[TestWithJson(...)] and the return type of a closure, as in #[DataProviderClosure(...)], are kept by the start offset of the argument in
- * its file. Unlike the unresolved types of the attribute storage, they have the types of constants and enum cases.
+ * #[TestWithJson(...)] and the return type of a closure, as in #[DataProviderClosure(...)], are kept by the start
+ * offset of the argument in its file. Unlike the unresolved types of the attribute storage, they have the types of
+ * constants and enum cases.
  *
  * A method's attributes and its class are analysed by the same process, and custom_metadata only holds scalars,
  * so the types are kept per method storage here.

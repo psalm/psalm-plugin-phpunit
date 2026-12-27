@@ -220,7 +220,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
         }
 
         $datasets = TestCaseHandler::unionizeIterables($codebase, new Union($iterables))->type_params[1];
-        $dataset = \count($datasets->getAtomicTypes()) === 1 ? $datasets->getSingleAtomic() : null;
+        $dataset = $datasets->isSingleAtomic() ? $datasets->getSingleAtomic() : null;
 
         return $dataset instanceof TArray || $dataset instanceof TKeyedArray ? $dataset : null;
     }

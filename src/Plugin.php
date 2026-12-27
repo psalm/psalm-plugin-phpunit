@@ -18,6 +18,23 @@ use Psalm\Plugin\RegistrationInterface;
 /** @psalm-suppress UnusedClass */
 final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterface, PluginFixableIssuesInterface
 {
+    private const HANDLERS = [
+        Hooks\TestCaseHandler::class,
+        Hooks\TestSuiteFileHandler::class,
+        Hooks\AssertSameSuggestionHandler::class,
+        Hooks\AssertionNarrowingHandler::class,
+        Hooks\EmptyAssertionSuggestionHandler::class,
+        Hooks\MockMethodHandler::class,
+        Hooks\IntersectionMockReturnTypeProvider::class,
+        Hooks\CoversTargetHandler::class,
+        Hooks\DocblockMetadataHandler::class,
+        Hooks\ReflectionUseHandler::class,
+        Hooks\MissingParentCallHandler::class,
+        Hooks\DataProviderNarrowingHandler::class,
+        Hooks\DatasetTypeHandler::class,
+        Hooks\ProviderReturnTypeHandler::class,
+    ];
+
     /** Every name that TestCaseHandler tries, not only the one it finds: a phpunit.xml added later wins over the others. */
     #[\Override]
     public function getFileReads(?\SimpleXMLElement $config = null): PluginFileReads
@@ -30,51 +47,15 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
     {
         $psalm->addStubFile(__DIR__ . '/../stubs/TestCase.phpstub');
 
-        class_exists(Hooks\TestCaseHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\TestCaseHandler::class);
-
-        class_exists(Hooks\TestSuiteFileHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\TestSuiteFileHandler::class);
-
-        class_exists(Hooks\AssertSameSuggestionHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\AssertSameSuggestionHandler::class);
-
-        class_exists(Hooks\AssertionNarrowingHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\AssertionNarrowingHandler::class);
-
-        class_exists(Hooks\EmptyAssertionSuggestionHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\EmptyAssertionSuggestionHandler::class);
-
-        class_exists(Hooks\MockMethodHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\MockMethodHandler::class);
-
-        class_exists(Hooks\IntersectionMockReturnTypeProvider::class, true);
-        $psalm->registerHooksFromClass(Hooks\IntersectionMockReturnTypeProvider::class);
-
-        class_exists(Hooks\CoversTargetHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\CoversTargetHandler::class);
-
-        class_exists(Hooks\DocblockMetadataHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\DocblockMetadataHandler::class);
-
-        class_exists(Hooks\ReflectionUseHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\ReflectionUseHandler::class);
-
-        class_exists(Hooks\MissingParentCallHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\MissingParentCallHandler::class);
-
-        class_exists(Hooks\DataProviderNarrowingHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\DataProviderNarrowingHandler::class);
-
-        class_exists(Hooks\DatasetTypeHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\DatasetTypeHandler::class);
-
-        class_exists(Hooks\ProviderReturnTypeHandler::class, true);
-        $psalm->registerHooksFromClass(Hooks\ProviderReturnTypeHandler::class);
-
+        $handlers = self::HANDLERS;
         if (!PluginConfig::fromXml($config)->ensureOverrideAttributeOnFixtureMethods) {
-            class_exists(Hooks\FixtureMethodOverrideHandler::class, true);
-            $psalm->registerHooksFromClass(Hooks\FixtureMethodOverrideHandler::class);
+            $handlers[] = Hooks\FixtureMethodOverrideHandler::class;
+        }
+
+        foreach ($handlers as $handler) {
+            // Psalm only registers a loaded class
+            \class_exists($handler);
+            $psalm->registerHooksFromClass($handler);
         }
     }
 

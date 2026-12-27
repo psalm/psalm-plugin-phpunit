@@ -8,7 +8,6 @@ use function count;
 
 use PhpParser\Node;
 use PhpParser\Node\Attribute;
-use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ClassConstFetch;
@@ -438,7 +437,6 @@ final class TestCaseHandler implements
                 continue;
             }
 
-            $test_specials = self::getSpecials($method, $aliases);
             $method_storage->custom_metadata[DataProviderNarrowingHandler::METADATA_KEY] = [
                 // the test's own class is resolved at analysis, where a trait method has the class that uses it
                 // and metadata cannot hold null
@@ -446,7 +444,7 @@ final class TestCaseHandler implements
                     static fn(array $provider): array => ['class' => $provider['class'] ?? ''] + $provider,
                     $providers,
                 ),
-                'test' => isset($test_specials['test']),
+                'test' => self::hasAttribute($method, $aliases, Test::class),
                 'depends' => self::getDependencyTargets($method, $aliases, $class_storage) !== [],
             ];
         }
@@ -484,18 +482,14 @@ final class TestCaseHandler implements
         foreach ($class_storage->declaring_method_ids as $method_name_lc => $declaring_method_id) {
             $declaring_method_class = $declaring_method_id->fq_class_name;
             $declaring_method_name = $declaring_method_id->method_name;
-            if (!\array_key_exists($declaring_method_class, $methods_with_metadata)) {
-                $methods_with_metadata[$declaring_method_class] = self::methodsWithMetadata(
-                    $codebase->classlike_storage_provider->get($declaring_method_class),
-                );
-            }
-            $with_metadata = $methods_with_metadata[$declaring_method_class];
+            $with_metadata = $methods_with_metadata[$declaring_method_class] ??= self::methodsWithMetadata(
+                $codebase->classlike_storage_provider->get($declaring_method_class),
+            );
 
             // PHPUnit runs the methods the test case names test*, a trait alias included. Of the others it only reads
             // the metadata of their declaration.
             if (
-                $with_metadata !== null
-                && !isset($with_metadata[$declaring_method_name])
+                !isset($with_metadata[$declaring_method_name])
                 && !\str_starts_with($method_name_lc, 'test')
             ) {
                 continue;
@@ -533,7 +527,6 @@ final class TestCaseHandler implements
 
             // Use the declaring class's aliases so trait-declared attributes resolve via the trait's imports.
             $method_aliases = $declaring_class_storage->aliases ?? $aliases;
-            $specials = self::getSpecials($stmt_method, $method_aliases);
 
             $test_suppressions = Suppressions::of(
                 $method_storage->location,
@@ -547,9 +540,9 @@ final class TestCaseHandler implements
                 $class_storage,
                 $method_storage,
                 $method_name_lc,
-                isset($specials['test']),
+                self::hasAttribute($stmt_method, $method_aliases, Test::class),
             );
-            if ($is_test || self::isHook($specials, $method_storage)) {
+            if ($is_test || self::isHook($stmt_method, $method_aliases, $method_storage)) {
                 $codebase->methodExists(
                     (string) $declaring_method_id,
                     calling_method_id: 'PHPUnit\Framework\TestSuite::run',
@@ -672,23 +665,15 @@ final class TestCaseHandler implements
                 ? null
                 : $codebase->getDeclaringMethodId($apparent_provider_method_name);
 
-            if (null === $provider_method_id) {
-                IssueBuffer::accepts(new Issue\UndefinedMethod(
-                    'Provider method ' . $apparent_provider_method_name . ' is not defined',
-                    $provider_docblock_location,
-                    $apparent_provider_method_name,
-                ), $test_suppressions);
-                continue;
-            }
-
-            // methodExists also can mark methods as used (weird, but handy)
-            $provider_method_exists = $codebase->methodExists(
-                $provider_method_id,
-                calling_method_id: (string) $declaring_method_id,
-                code_location: $provider_docblock_location,
-            );
-
-            if (!$provider_method_exists) {
+            // methodExists() also marks the provider as used
+            if (
+                $provider_method_id === null
+                || !$codebase->methodExists(
+                    $provider_method_id,
+                    calling_method_id: (string) $declaring_method_id,
+                    code_location: $provider_docblock_location,
+                )
+            ) {
                 IssueBuffer::accepts(new Issue\UndefinedMethod(
                     'Provider method ' . $apparent_provider_method_name . ' is not defined',
                     $provider_docblock_location,
@@ -880,7 +865,7 @@ final class TestCaseHandler implements
             ]);
 
             $non_null_provider_return_types = [];
-            foreach (self::getAtomics($provider_return_type) as $type) {
+            foreach ($provider_return_type->getAtomicTypes() as $type) {
                 // PHPUnit allows returning null from providers and treats it as an empty set
                 // resulting in the test being skipped
                 if ($type instanceof TNull) {
@@ -1103,7 +1088,7 @@ final class TestCaseHandler implements
             };
 
             /** @var Type\Atomic\TArray|Type\Atomic\TKeyedArray $dataset_type */
-            $dataset_type = self::getAtomics(FreshObjects::of($provider_return_type->type_params[1]))['array'];
+            $dataset_type = FreshObjects::of($provider_return_type->type_params[1])->getAtomicTypes()['array'];
 
             if ($dataset_type instanceof Type\Atomic\TArray && $dataset_type->isEmptyArray()) {
                 if (($method_storage->required_param_count ?? 0) > $dependency_values) {
@@ -1269,7 +1254,7 @@ final class TestCaseHandler implements
 
                     $param_type = $param->type === null ? Type::getMixed() : $param->type;
                     if ($param->is_variadic) {
-                        $param_types = self::getAtomics($param_type);
+                        $param_types = $param_type->getAtomicTypes();
                         $variadic_param_type = new Type\Union(\array_values($param_types));
 
                         // check remaining argument types
@@ -1561,7 +1546,7 @@ final class TestCaseHandler implements
      */
     private static function hasPositionalAfterNamed(Type\Union $dataset): bool
     {
-        $shape = \count($dataset->getAtomicTypes()) === 1 ? $dataset->getSingleAtomic() : null;
+        $shape = $dataset->isSingleAtomic() ? $dataset->getSingleAtomic() : null;
         if (!$shape instanceof Type\Atomic\TKeyedArray || $shape->from_docblock) {
             return false;
         }
@@ -1593,16 +1578,6 @@ final class TestCaseHandler implements
         return false;
     }
 
-    /**
-     * @return non-empty-array<string,Type\Atomic>
-     *
-     * @psalm-pure
-     */
-    private static function getAtomics(Type\Union $union): array
-    {
-        return $union->getAtomicTypes();
-    }
-
     public static function unionizeIterables(Codebase $codebase, Type\Union $iterables): Type\Atomic\TIterable
     {
         /** @var Type\Union[] $key_types */
@@ -1611,7 +1586,7 @@ final class TestCaseHandler implements
         /** @var Type\Union[] $value_types */
         $value_types = [];
 
-        foreach (self::getAtomics($iterables) as $type) {
+        foreach ($iterables->getAtomicTypes() as $type) {
             if (!$type->isIterable($codebase)) {
                 throw new \RuntimeException('should be iterable');
             }
@@ -1654,7 +1629,7 @@ final class TestCaseHandler implements
             }
 
             $seen[$method] = true;
-            if (self::isBeforeInitializer($stmt_method, $aliases)) {
+            if (self::hasAttribute($stmt_method, $aliases, Before::class)) {
                 $before[$method] = true;
             }
         }
@@ -1662,48 +1637,19 @@ final class TestCaseHandler implements
         return $before;
     }
 
-    private static function isBeforeInitializer(ClassMethod $method, Aliases $aliases): bool
+    /** @param class-string ...$classes */
+    private static function hasAttribute(ClassMethod $method, Aliases $aliases, string ...$classes): bool
     {
-        return self::attributeValue($method, $aliases, Before::class) !== null;
-    }
-
-    /**
-     * @template T of object
-     * @param class-string<T> $attributeClass
-     * @return list<array{int, string}>|null
-     */
-    private static function attributeValue(ClassMethod $method, Aliases $aliases, string $attributeClass): ?array
-    {
-        $onlyStringLiteralExpressions = static fn(Attribute $attribute): array => \array_map(
-            static fn(String_ $string): array => [$string->getStartLine(), $string->value],
-            \array_filter(
-                \array_column($attribute->args, 'value'),
-                // For our purposes, we only care about string literals: everything else is currently out of scope.
-                // If you need more complex expressions supported, add a constant expression evaluator here.
-                static fn(Expr $expression): bool => $expression instanceof String_,
-            ),
-        );
-        $attributesInGroupMatchingRequestedAttributeName = static fn(AttributeGroup $group): array => \array_filter(
-            $group->attrs,
-            static fn(Attribute $attribute): bool => $attributeClass === Type::getFQCLNFromString(
-                // toCodeString() keeps the leading backslash toString() strips, so fully-qualified attributes resolve.
-                $attribute->name->toCodeString(),
-                $aliases,
-            ),
-        );
-        $matchingAttributes = \array_merge(...\array_values(\array_map(
-            $attributesInGroupMatchingRequestedAttributeName,
-            $method->getAttrGroups(),
-        )));
-
-        if ($matchingAttributes === []) {
-            return null;
+        foreach ($method->getAttrGroups() as $group) {
+            foreach ($group->attrs as $attribute) {
+                // toCodeString() keeps the leading backslash of a fully qualified name
+                if (\in_array(Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases), $classes, true)) {
+                    return true;
+                }
+            }
         }
 
-        return \array_merge(...\array_values(\array_map(
-            $onlyStringLiteralExpressions,
-            $matchingAttributes,
-        )));
+        return false;
     }
 
     /**
@@ -2024,21 +1970,20 @@ final class TestCaseHandler implements
     /**
      * An upper bound of the methods the class-like declares with PHPUnit metadata, as afterClassLikeVisit() found
      * them: a method outside it has no attribute and no docblock metadata. The methods in it and the ones
-     * a test case names test* still go through every check. Null when unknown: the storage was cached by an older
-     * version of the plugin.
+     * a test case names test* still go through every check.
      *
-     * @return array<lowercase-string, true>|null
+     * @return array<lowercase-string, true>
      *
      * @psalm-mutation-free
      *
      * @internal
      */
-    public static function methodsWithMetadata(ClassLikeStorage $storage): ?array
+    public static function methodsWithMetadata(ClassLikeStorage $storage): array
     {
         $metadata = (array) ($storage->custom_metadata[__NAMESPACE__] ?? []);
 
-        /** @var array<lowercase-string, true>|null */
-        return $metadata['with_metadata'] ?? null;
+        /** @var array<lowercase-string, true> */
+        return $metadata['with_metadata'] ?? [];
     }
 
     /**
@@ -2114,28 +2059,10 @@ final class TestCaseHandler implements
         return Type::getFQCLNFromString($expression->class->toCodeString(), $aliases);
     }
 
-    /** @param array<string, list<array{int, string}>> $specials */
-    private static function isHook(array $specials, MethodStorage $storage): bool
+    private static function isHook(ClassMethod $method, Aliases $aliases, MethodStorage $storage): bool
     {
         // PHPUnit runs the class-level hooks only when they are static
-        return isset($specials['before'])
-            || isset($specials['after'])
-            || isset($specials['preCondition'])
-            || isset($specials['postCondition'])
-            || ($storage->is_static && (isset($specials['beforeClass']) || isset($specials['afterClass'])));
-    }
-
-    /** @return array<string, list<array{int, string}>> */
-    private static function getSpecials(ClassMethod $method, Aliases $aliases): array
-    {
-        return \array_filter([
-            'before' => self::attributeValue($method, $aliases, Before::class),
-            'after' => self::attributeValue($method, $aliases, After::class),
-            'preCondition' => self::attributeValue($method, $aliases, PreCondition::class),
-            'postCondition' => self::attributeValue($method, $aliases, PostCondition::class),
-            'beforeClass' => self::attributeValue($method, $aliases, BeforeClass::class),
-            'afterClass' => self::attributeValue($method, $aliases, AfterClass::class),
-            'test' => self::attributeValue($method, $aliases, Test::class),
-        ], static fn(?array $special): bool => $special !== null);
+        return self::hasAttribute($method, $aliases, Before::class, After::class, PreCondition::class, PostCondition::class)
+            || ($storage->is_static && self::hasAttribute($method, $aliases, BeforeClass::class, AfterClass::class));
     }
 }
