@@ -1589,8 +1589,8 @@ Feature: Data providers
          */
         public function lookalikes(): array {
           $columns = [['title', 'total'], ['asc', 'amount'], [Suit::class, 'cases']];
-          $rows = array_map([__CLASS__, 'row'], [1]);
-          return [[count(Suit::cases())], [count($columns)], ...$rows];
+          $row = [__CLASS__, 'row'];
+          return [[count(Suit::cases())], [count($columns)], $row(1)];
         }
 
         /**
@@ -1692,8 +1692,8 @@ Feature: Data providers
          */
         public static function lookalikes(): array {
           $columns = [['title', 'total'], ['asc', 'amount'], [Suit::class, 'cases']];
-          $rows = array_map([__CLASS__, 'row'], [1]);
-          return [[count(Suit::cases())], [count($columns)], ...$rows];
+          $row = [__CLASS__, 'row'];
+          return [[count(Suit::cases())], [count($columns)], $row(1)];
         }
 
         /**
