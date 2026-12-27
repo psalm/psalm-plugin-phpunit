@@ -45,6 +45,7 @@ use Psalm\Aliases;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
+use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\Internal\MethodIdentifier;
 use Psalm\Internal\Type\Comparator\TypeComparisonResult;
 use Psalm\Internal\Type\Comparator\UnionTypeComparator;
@@ -52,9 +53,11 @@ use Psalm\Internal\Type\TemplateResult;
 use Psalm\Internal\Type\TypeExpander;
 use Psalm\Issue;
 use Psalm\IssueBuffer;
+use Psalm\PhpUnitPlugin\DataProviderFix;
 use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
 use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
 use Psalm\PhpUnitPlugin\DocblockSpecials;
+use Psalm\PhpUnitPlugin\FixtureMethods;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\Issue\InvalidPhpUnitAnnotation;
 use Psalm\PhpUnitPlugin\PhpUnitVersion;
@@ -640,7 +643,7 @@ final class TestCaseHandler implements
                 if (!$provider_method_storage->abstract) {
                     self::reportInvalidProviderSignature(
                         $codebase,
-                        $provider_method_storage,
+                        $provider_id,
                         $apparent_provider_method_name,
                         $provider_docblock_location,
                         $test_suppressions,
@@ -1239,7 +1242,7 @@ final class TestCaseHandler implements
 
             self::reportInvalidProviderSignature(
                 $codebase,
-                $provider_storage,
+                $provider_id,
                 $class_storage->name . '::' . $provider_name,
                 $provider_storage->location,
                 Suppressions::of(
@@ -1256,11 +1259,12 @@ final class TestCaseHandler implements
     /** @param array<array-key, string> $suppressed_issues */
     private static function reportInvalidProviderSignature(
         Codebase $codebase,
-        MethodStorage $provider_method_storage,
+        MethodIdentifier $provider_id,
         string $apparent_provider_method_name,
         CodeLocation $location,
         array $suppressed_issues,
     ): void {
+        $provider_method_storage = $codebase->methods->getStorage($provider_id);
         $provider_visibility = $provider_method_storage->visibility;
         $appearing_provider_id = $codebase->methods->getAppearingMethodId(
             MethodIdentifier::wrap($apparent_provider_method_name),
@@ -1272,18 +1276,20 @@ final class TestCaseHandler implements
                 ?? $provider_visibility;
         }
 
-        if (ClassLikeAnalyzer::VISIBILITY_PUBLIC !== $provider_visibility) {
-            IssueBuffer::accepts(new InvalidDataProvider(
-                'Data provider method ' . $apparent_provider_method_name . ' must be public',
-                $location,
-            ), $suppressed_issues);
-        }
-
-        if (!$provider_method_storage->is_static) {
-            IssueBuffer::accepts(new InvalidDataProvider(
-                'Data provider method ' . $apparent_provider_method_name . ' must be static',
-                $location,
-            ), $suppressed_issues);
+        $missing = \array_keys(\array_filter([
+            'public' => ClassLikeAnalyzer::VISIBILITY_PUBLIC !== $provider_visibility,
+            'static' => !$provider_method_storage->is_static,
+        ]));
+        // One edit adds both modifiers, in the file of the provider
+        $fix = $missing === [] ? null : DataProviderFix::of($provider_id, $provider_method_storage, $codebase);
+        foreach ($missing as $modifier) {
+            $message = 'Data provider method ' . $apparent_provider_method_name . ' must be ' . $modifier;
+            $issue = new InvalidDataProvider($message, $location);
+            if ($fix !== null && $codebase->shouldFixIssue($issue, $suppressed_issues)) {
+                FileManipulationBuffer::add($provider_method_storage->stmt_location->file_path ?? '', [$fix]);
+            } else {
+                IssueBuffer::accepts($issue, $suppressed_issues, $fix !== null);
+            }
         }
     }
 
@@ -1922,6 +1928,21 @@ final class TestCaseHandler implements
         }
 
         return Type::getFQCLNFromString($expression->class->toCodeString(), $aliases);
+    }
+
+    /**
+     * Whether PHPUnit runs the method itself when it is public
+     *
+     * @internal
+     */
+    public static function isTestOrHook(ClassMethod $method, Aliases $aliases): bool
+    {
+        $name = $method->name->toLowerString();
+        $run_by_phpunit = ['test', 'before', 'after', 'preCondition', 'postCondition', 'beforeClass', 'afterClass'];
+
+        return \str_starts_with($name, 'test')
+            || isset(FixtureMethods::NAMES[$name])
+            || \array_intersect($run_by_phpunit, \array_keys(self::getSpecials($method, $aliases))) !== [];
     }
 
     /** @param array<string, list<array{int, string}>> $specials */

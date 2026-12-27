@@ -22,6 +22,9 @@ Layout:
   for two arguments of one scalar type. Psalter fixes them (`Plugin` declares every fixable issue with
   `PluginFixableIssuesInterface`), a count comparison only when `assertCount()` is equivalent. Code analysed
   several times (traits, loops) is only fixed when each analysis agrees (`FileManipulationBuffer::veto()`).
+- `src/DataProviderFix.php`: the Psalter fix of `InvalidDataProvider`, which `TestCaseHandler` adds to the file that
+  declares the provider. Only providers that need no instance and whose modifiers no other declaration, trait
+  adaptation or `__call()` depends on. `src/NodeSearch.php` searches the body of a method for a node.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
   infers for each dataset of a static provider with only a native return type (never the merged type of all
   datasets). `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its
@@ -212,6 +215,9 @@ workaround explicitly in the report.
   - `When I run Psalter with the issues "X"` runs `vendor/bin/psalter --issues=X` in the scenario
     directory and fails unless Psalter exits 0 (the failure shows the exit code and the output);
     `Then the code is` (a PyString) compares `code.php` with the preamble plus the given code.
+    `When I run Psalter with the issues "X" on "<file>"` analyses that file only, and
+    `Then the code in "<file>" is` compares another file, without the preamble.
+    `Then Psalm can fix N of the issues on "<file>"` counts the issues Psalm marks as fixable.
   - `When I run Psalm with an overlay of "<file>"` records the references first, so it takes two runs;
     `Then the overlay is refused because "<file>" is read by the plugin` covers `Plugin::getFileReads()`.
 - Ways a scenario silently asserts nothing:

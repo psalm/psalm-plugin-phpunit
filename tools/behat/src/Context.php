@@ -513,19 +513,59 @@ final class Context implements BehatContext
     #[When('I run Psalter with the issues :issues')]
     public function iRunPsalterWithTheIssues(string $issues): void
     {
+        $this->runPsalter($issues, []);
+    }
+
+    /** @param list<string> $files */
+    private function runPsalter(string $issues, array $files): void
+    {
         $this->writeConfig();
 
-        $process = $this->process('psalter', ['--issues=' . $issues])->mustRun();
+        $process = $this->process('psalter', ['--issues=' . $issues, ...$files])->mustRun();
         $this->processOutput = $process->getOutput() . $process->getErrorOutput();
+    }
+
+    /** The analysis of single files does not know the classes of the other files that use them. */
+    #[When('I run Psalter with the issues :issues on :file')]
+    public function iRunPsalterWithTheIssuesOn(string $issues, string $file): void
+    {
+        $this->runPsalter($issues, [$file]);
+    }
+
+    /** Psalm words its summary for a coding agent differently. */
+    #[Then('Psalm can fix :count of the issues on :file')]
+    public function psalmCanFixOfTheIssuesOn(int $count, string $file): void
+    {
+        $this->writeConfig();
+
+        $process = $this->process('psalm', [$file]);
+        $process->run();
+
+        self::invariant(
+            \preg_match("~(?:automatically fix |\\[\*] )$count ~", $process->getOutput()) === 1,
+            "Unexpected number of fixable issues: %s",
+            $process->getOutput(),
+        );
+    }
+
+    #[Then('the code in :file is')]
+    public function theCodeInIs(string $file, PyStringNode $expected): void
+    {
+        $this->assertCode($file, $expected->getRaw());
     }
 
     #[Then('the code is')]
     public function theCodeIs(PyStringNode $expected): void
     {
-        $actual = (string) \file_get_contents($this->scenarioDirectory() . '/code.php');
+        $this->assertCode('code.php', $this->codePreamble . "\n" . $expected->getRaw());
+    }
+
+    private function assertCode(string $file, string $expected): void
+    {
+        $actual = (string) \file_get_contents($this->scenarioDirectory() . '/' . $file);
 
         self::invariant(
-            $actual === $this->codePreamble . "\n" . $expected->getRaw(),
+            $actual === $expected,
             "The code differs from the expected one. Actual code:\n%s",
             $actual,
         );

@@ -46,6 +46,17 @@ public function testAmount(int $cents): void {}
 public function testTypo(int $cents): void {}
 ```
 
+Psalter makes a provider `public static`, also one of a trait, a parent or another class. It keeps a provider that needs an instance, or whose modifiers matter to another declaration of the method.
+
+```bash
+vendor/bin/psalter --issues=InvalidDataProvider
+```
+
+```php
+private function amounts(): array { return [[1]]; } // fixed
+public function orders(): array { return [[$this->order()]]; } // not fixed, uses $this
+```
+
 ### Test discovery and unused code
 
 Tests, providers and `TestCase` classes are not unused code. Properties set in `setUp()` or a `#[Before]` method are initialized (no `MissingConstructor`). Exceptions declared by PHPUnit's API are not `MissingThrowsDocblock`.
