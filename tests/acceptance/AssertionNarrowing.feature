@@ -662,3 +662,287 @@ Feature: AssertionNarrowing
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: An assertion that contradicts an earlier one narrows the declared type of the property
+    Given I have the following code
+      """
+      final class Queue {
+        /** @var list<int> */
+        public array $jobs = [1];
+
+        public static ?Queue $current = null;
+
+        public static function pushToCurrent(): void {
+          if (self::$current !== null) {
+            self::$current->jobs[] = 2;
+          }
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testStaleCount(Queue $queue): void {
+          $this->assertCount(1, $queue->jobs);
+          Queue::pushToCurrent();
+          $this->assertCount(2, $queue->jobs);
+          $this->assertSame(2, $queue->jobs[1]);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Every assertion that contradicts the known type of a property narrows its declared type
+    Given I have the following code
+      """
+      final class State {
+        /** @var list<int> */
+        public array $list = [];
+        /** @var array{k?: int, o: int} */
+        public array $shape = ['o' => 1];
+        /** @var 'a'|'b'|'c' */
+        public string $letter = 'a';
+        public int $number = 1;
+
+        public static function change(): void {
+          echo 'changes the state';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testList(State $state): void {
+          self::assertCount(1, $state->list);
+          State::change();
+          self::assertEmpty($state->list);
+          $empty = $state->list;
+          State::change();
+          self::assertNotCount(0, $state->list);
+          $notEmpty = $state->list;
+          self::assertCount(0, $state->list);
+          State::change();
+          self::assertContains(1, $state->list);
+          $containing = $state->list;
+          self::assertCount(1, $state->list);
+          State::change();
+          self::assertArrayHasKey(1, $state->list);
+          $withKey = $state->list;
+          /** @psalm-check-type-exact $empty = array<never, never> */
+          /** @psalm-check-type-exact $notEmpty = non-empty-list<int> */
+          /** @psalm-check-type-exact $containing = non-empty-list<int> */
+          /** @psalm-check-type-exact $withKey = list{int, int, ...<int>} */
+        }
+
+        public function testShape(State $state): void {
+          self::assertArrayHasKey('k', $state->shape);
+          State::change();
+          self::assertArrayNotHasKey('k', $state->shape);
+          $without = $state->shape;
+          State::change();
+          self::assertArrayHasKey('k', $state->shape);
+          $with = $state->shape;
+          /** @psalm-check-type-exact $without = array{o: int} */
+          /** @psalm-check-type-exact $with = array{k: int, o: int} */
+        }
+
+        public function testScalars(State $state): void {
+          self::assertLessThan(5, $state->number);
+          State::change();
+          self::assertGreaterThan(9, $state->number);
+          $greater = $state->number;
+          State::change();
+          self::assertLessThan(3, $state->number);
+          $less = $state->number;
+          self::assertSame('a', $state->letter);
+          State::change();
+          self::assertNotSame('a', $state->letter);
+          $letter = $state->letter;
+          /** @psalm-check-type-exact $greater = int<10, max> */
+          /** @psalm-check-type-exact $less = int<min, 2> */
+          /** @psalm-check-type-exact $letter = 'b'|'c' */
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A contradicting assertion narrows the declared type of every kind of property
+    Given I have the following code
+      """
+      /**
+       * @template T
+       * @property list<int> $magic
+       */
+      final class Record {
+        /** @var list<T> */
+        public array $items = [];
+        /** @var array<string, list<int>> */
+        public array $rows = [];
+        /** @var list<int> */
+        public static array $all = [];
+
+        /** @return list<int> */
+        public function __get(string $name): array {
+          return [\strlen($name)];
+        }
+
+        /** @param list<int> $value */
+        public function __set(string $name, array $value): void {
+          echo $name, \count($value);
+        }
+
+        public static function refresh(): void {
+          echo 'changes a record';
+        }
+      }
+
+      final class Other {
+        public static function refresh(): void {
+          echo 'changes a record';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param Record<string> $record
+         * @param list<Record<string>> $records
+         */
+        public function testProperties(Record $record, array $records): void {
+          self::assertCount(1, $record->magic);
+          self::assertCount(1, $record->items);
+          self::assertCount(1, $record->rows['a']);
+          self::assertCount(1, $records[0]->items);
+          self::assertCount(1, Record::$all);
+          Other::refresh();
+          self::assertCount(2, $record->magic);
+          self::assertCount(2, $record->items);
+          self::assertCount(2, $record->rows['a']);
+          self::assertCount(2, $records[0]->items);
+          self::assertCount(2, Record::$all);
+          echo $record->magic[1], $record->items[1], $record->rows['a'][1], $records[0]->items[1], Record::$all[1];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: An assertion contradicts a type narrowed by code
+    Given I have the following code
+      """
+      final class Queue {
+        /** @var list<int> */
+        public array $jobs = [];
+
+        public static function push(): void {
+          echo 'pushes to a queue';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testCondition(Queue $queue): void {
+          if (\count($queue->jobs) === 1) {
+            Queue::push();
+            self::assertCount(2, $queue->jobs);
+            echo $queue->jobs[1];
+          }
+        }
+
+        public function testAssignment(Queue $queue): void {
+          $queue->jobs = [1];
+          Queue::push();
+          self::assertCount(2, $queue->jobs);
+          echo $queue->jobs[1];
+        }
+
+        public function testBranch(Queue $queue, bool $push): void {
+          self::assertCount(1, $queue->jobs);
+          if ($push) {
+            Queue::push();
+            self::assertCount(2, $queue->jobs);
+          }
+          $jobs = $queue->jobs;
+          /** @psalm-check-type-exact $jobs = list{0: int, 1?: int} */
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A contradicting assertion does not bring back null or another type excluded before
+    Given I have the following code
+      """
+      final class State {
+        /** @var list<int>|false|null */
+        public array|false|null $list = null;
+        /** @var array<string, list<int>|null>|null */
+        public ?array $rows = null;
+        public int|string|null $id = null;
+        /** @var 'a'|'b'|null */
+        public ?string $letter = null;
+
+        public static function change(): void {
+          echo 'changes the state';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testExcluded(State $state): void {
+          self::assertIsArray($state->list);
+          self::assertNotNull($state->rows);
+          self::assertArrayHasKey('a', $state->rows);
+          self::assertNotNull($state->rows['a']);
+          self::assertIsInt($state->id);
+          self::assertCount(1, $state->list);
+          self::assertCount(1, $state->rows['a']);
+          self::assertGreaterThan(5, $state->id);
+          self::assertSame('a', $state->letter);
+          State::change();
+          self::assertCount(2, $state->list);
+          self::assertCount(2, $state->rows['a']);
+          self::assertLessThan(3, $state->id);
+          self::assertNotSame('a', $state->letter);
+          echo $state->list[1], $state->rows['a'][1];
+          $id = $state->id;
+          $letter = $state->letter;
+          /** @psalm-check-type-exact $id = int<min, 2> */
+          /** @psalm-check-type-exact $letter = 'b' */
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: An assertion that contradicts the declared type keeps the known type
+    Given I have the following code
+      """
+      final class Wrong {
+        /** @var array{int} */
+        public array $one = [1];
+        /** @var array{int}|null */
+        public ?array $nullable = null;
+        /** @var array{int} */
+        public static array $static = [1];
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param list<int> $list
+         */
+        public function testDocblock(Wrong $wrong, array $list): void {
+          self::assertNotNull($wrong->nullable);
+          self::assertCount(1, $list);
+          self::assertCount(2, $wrong->one);
+          self::assertCount(2, $wrong->nullable);
+          self::assertCount(2, Wrong::$static);
+          self::assertCount(2, $list);
+          echo $wrong->one[0], $wrong->nullable[0], Wrong::$static[0];
+          $one = $wrong->one;
+          $nullable = $wrong->nullable;
+          $static = Wrong::$static;
+          /** @psalm-check-type-exact $one = array{int} */
+          /** @psalm-check-type-exact $nullable = array{int} */
+          /** @psalm-check-type-exact $static = array{int} */
+          /** @psalm-check-type-exact $list = list{int} */
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
