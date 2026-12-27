@@ -26,7 +26,8 @@ Layout:
   datasets). `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its
   traits (other storages may be analysed by another process).
 - `src/Hooks/MockMethodHandler.php`: the `AfterExpressionAnalysis` hook that reports
-  `->method('typo')` on mocks and stubs as `UndefinedMethod`.
+  `->method('typo')` on mocks and stubs as `UndefinedMethod`, and the `AfterMethodCallAnalysis` hook that does the
+  same for the names given to `createPartialMock()`, `onlyMethods()` and the `createConfigured*()` factories.
 - `src/Hooks/IntersectionMockReturnTypeProvider.php`: the `MethodReturnTypeProviderInterface` hook that types
   `createMockForIntersectionOfInterfaces()` and `createStubForIntersectionOfInterfaces()`.
 - `src/Hooks/DocblockMetadataHandler.php`, `src/Issue/IgnoredDocblockMetadata.php` and

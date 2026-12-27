@@ -319,6 +319,10 @@ Feature: Mocked method names
         public function testMocked(): void {
           $mailer = $this->createMock(Mailer::class);
           $mailer->method('sendInvoice')->willReturn(true);
+          $this->createPartialMock(Mailer::class, ['sendInvoice']);
+          $this->getMockBuilder(Mailer::class)->onlyMethods(['sendInvoice']);
+          $this->createConfiguredMock(Mailer::class, ['sendInvoice' => true]);
+          self::createConfiguredStub(Mailer::class, ['sendInvoice' => true]);
           $this->assertSame(1, 1);
         }
       }
@@ -450,4 +454,228 @@ Feature: Mocked method names
       | UndefinedMethod       | Trying to mock an undefined method NS\Mailer::typo() | 20   |
       | PossiblyNullReference | Cannot call method method on possibly null value     | 25   |
       | UndefinedMethod       | Trying to mock an undefined method NS\Mailer::typo() | 25   |
+    And I see no other errors
+
+  Scenario: An undefined method name of a partial mock is reported
+    Given I have the following code
+      """
+      /** @psalm-mutable */
+      interface Finds {
+        /** @psalm-impure */
+        public function find(): int;
+      }
+
+      /** @psalm-mutable */
+      class Base {
+        /** @psalm-pure */
+        private function parentPrivate(): int { return 1; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @method int magic()
+       */
+      final class Repo extends Base {
+        public function __construct() {}
+
+        /** @psalm-pure */
+        private function hidden(): int { return 1; }
+
+        /** @psalm-pure */
+        protected function guarded(): int { return 1; }
+
+        /** @psalm-pure */
+        final public function sealed(): int { return 1; }
+
+        /** @psalm-pure */
+        public static function make(): int { return 1; }
+      }
+
+      /** @psalm-mutable */
+      abstract class Finder implements Finds {}
+
+      /** @psalm-mutable */
+      final class Dynamic {
+        /** @psalm-impure */
+        public function __call(string $name, array $arguments): mixed { return null; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @extends \Traversable<int, int>
+       */
+      interface Numbers extends \Traversable {}
+
+      /** @psalm-mutable */
+      final class OwnBuilder {
+        /**
+         * @psalm-pure
+         * @param list<string> $methods
+         */
+        public function onlyMethods(array $methods): self { return new self(); }
+
+        /**
+         * @psalm-pure
+         * @param list<string> $methods
+         */
+        public function createPartialMock(string $class, array $methods): self { return new self(); }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param class-string<Repo> $class
+         * @param non-empty-string $name
+         */
+        public function testNames(string $class, string $name): void {
+          $this->createPartialMock(Repo::class, ['typo', 'magic']);
+          $this->createPartialMock(Repo::class, ['parentPrivate', 'hidden', 'guarded', 'sealed', 'make', '__construct', 'MAKE', '$value::get']);
+          $this->createPartialMock(Finder::class, ['find']);
+          $this->createPartialMock(Dynamic::class, ['anything']);
+          $this->createPartialMock(random_int(0, 1) ? Finder::class : Dynamic::class, ['find']);
+          $this->createPartialMock(Numbers::class, ['current']);
+          $this->getMockBuilder(Repo::class)->disableOriginalConstructor()->onlyMethods(['sealed', 'built'])->getMock();
+          $list = ['listed'];
+          $this->createPartialMock(Repo::class, $list);
+          $this->createPartialMock(Repo::class, [$name, 'mixedIn']);
+          /** @psalm-suppress UndefinedMethod */
+          $this->createPartialMock(Repo::class, ['suppressed']);
+
+          // the builder or the class string may stand for a child class
+          $builder = $this->getMockBuilder(Repo::class);
+          $builder->onlyMethods(['childOnly']);
+          $this->getMockBuilder($class)->onlyMethods(['childOnly']);
+          $this->createPartialMock($class, ['childOnly']);
+
+          (new OwnBuilder())->onlyMethods(['typo']);
+          (new OwnBuilder())->createPartialMock(Repo::class, ['typo']);
+
+          $optional = ['sealed'];
+          if (random_int(0, 1)) {
+            $optional[] = 'optional';
+          }
+          $this->createPartialMock(Repo::class, $optional);
+
+          // the chain leaves the builder of Factory
+          $this->getMockBuilder(Factory::class)->getMock()->builder()->onlyMethods(['childOnly']);
+        }
+      }
+
+      /** @psalm-mutable */
+      interface Factory {
+        /**
+         * @psalm-impure
+         * @return \PHPUnit\Framework\MockObject\MockBuilder<Finder>
+         */
+        public function builder(): \PHPUnit\Framework\MockObject\MockBuilder;
+      }
+
+      /** @psalm-require-extends TestCase */
+      trait BuildsRepo {
+        private function buildRepo(): void {
+          $this->getMockBuilder(Repo::class)->disableOriginalConstructor()->onlyMethods(['inTrait']);
+        }
+      }
+
+      final class TraitTest extends TestCase {
+        use BuildsRepo;
+      }
+
+      /** @psalm-mutable */
+      trait OwnBuilds {
+        /** @psalm-impure */
+        public function build(): void {
+          $this->getMockBuilder(Repo::class)->onlyMethods(['childOnly']);
+        }
+      }
+
+      /** @psalm-mutable */
+      final class Helper {
+        use OwnBuilds;
+
+        /** @param \PHPUnit\Framework\MockObject\MockBuilder<Finder> $inner */
+        public function __construct(private \PHPUnit\Framework\MockObject\MockBuilder $inner) {}
+
+        /**
+         * @psalm-mutation-free
+         * @param class-string $class
+         * @return \PHPUnit\Framework\MockObject\MockBuilder<Finder>
+         */
+        private function getMockBuilder(string $class): \PHPUnit\Framework\MockObject\MockBuilder { return $this->inner; }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                  | Line |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 73   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 73   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Dynamic::anything() | 76   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Dynamic::find()    | 77   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::current() | 78   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::built()      | 79   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::listed()     | 81   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::mixedIn()    | 82   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::inTrait()    | 118   |
+    And I see no other errors
+
+  Scenario: An undefined method name of a configured mock or stub is reported
+    Given I have the following code
+      """
+      /** @psalm-mutable */
+      class Base {
+        /** @psalm-pure */
+        private function parentPrivate(): int { return 1; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @method int magic()
+       */
+      final class Repo extends Base {
+        /** @psalm-pure */
+        final public function sealed(): int { return 1; }
+
+        /** @psalm-pure */
+        public static function make(): int { return 1; }
+      }
+
+      /**
+       * @psalm-mutable
+       * @extends \Traversable<int, int>
+       */
+      interface Numbers extends \Traversable {}
+
+      #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
+      final class MyTestCase extends TestCase {
+        /** @param non-empty-string $name */
+        public function testNames(string $name): void {
+          $this->createConfiguredMock(Repo::class, [
+            'typo' => 1,
+            'magic' => 1,
+            'parentPrivate' => 1,
+            'SEALED' => 1,
+            'make' => 1,
+            '$value::get' => 1,
+            $name => 1,
+          ]);
+          $config = ['configured' => 1];
+          self::createConfiguredStub(Repo::class, $config);
+          $this->createConfiguredStub(Numbers::class, ['current' => 1, 'nope' => 1]);
+          /** @psalm-suppress UndefinedMethod */
+          self::createConfiguredStub(Repo::class, ['suppressed' => 1]);
+
+          $optional = ['sealed' => 1];
+          if (random_int(0, 1)) {
+            $optional['optional'] = 1;
+          }
+          self::createConfiguredStub(Repo::class, $optional);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                 | Line |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 34   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 35   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::configured() | 43   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::nope()    | 44   |
     And I see no other errors

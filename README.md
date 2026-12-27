@@ -91,11 +91,14 @@ vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,U
 
 ### Mocks and doubles
 
-Methods configured on a mock or stub must exist on the mocked class. Intersection doubles and Prophecy calls get their proper types.
+Methods configured on a mock or stub must exist on the mocked class. So must the names given to `createPartialMock()`, `onlyMethods()` or a `createConfigured*()` factory. Intersection doubles and Prophecy calls get their proper types.
 
 ```php
 $mailer = $this->createMock(Mailer::class);
 $mailer->method('sendd'); // UndefinedMethod
+
+$this->createPartialMock(Mailer::class, ['sendd']); // UndefinedMethod
+$this->createConfiguredStub(Mailer::class, ['sendd' => true]); // UndefinedMethod
 ```
 
 ### Docblock metadata
