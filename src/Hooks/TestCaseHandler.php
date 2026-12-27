@@ -99,7 +99,14 @@ final class TestCaseHandler implements
     /** @var array<string, list<string>> test suite paths by base directory */
     private static array $test_suite_paths = [];
 
+    /** @var array<string, array<lowercase-string, true>> extension classes by base directory */
+    private static array $extension_classes = [];
+
     private const DATA_PROVIDER_CLOSURE = 'PHPUnit\\Framework\\Attributes\\DataProviderClosure';
+
+    /** Named by string, as not every supported PHPUnit version has them */
+    private const TEST_DOX_FORMATTER = 'PHPUnit\\Framework\\Attributes\\TestDoxFormatter';
+    private const TEST_DOX_FORMATTER_EXTERNAL = 'PHPUnit\\Framework\\Attributes\\TestDoxFormatterExternal';
 
     private const EXPECT_EXCEPTION_METHODS = [
         'phpunit\\framework\\testcase::expectexception' => true,
@@ -257,23 +264,45 @@ final class TestCaseHandler implements
         return self::$test_suite_paths[$base_dir] ??= self::readTestSuitePaths($base_dir);
     }
 
-    /** @return list<string> */
-    private static function readTestSuitePaths(string $base_dir): array
+    /**
+     * The extensions in the PHPUnit configuration PHPUnit would use, which it creates itself.
+     *
+     * @return array<lowercase-string, true>
+     *
+     * @internal
+     */
+    public static function getExtensionClasses(string $base_dir): array
     {
-        $config = false;
+        if (!isset(self::$extension_classes[$base_dir])) {
+            $classes = [];
+            $nodes = self::readConfiguration($base_dir)?->xpath('/phpunit/extensions/bootstrap/@class');
+            foreach (\is_array($nodes) ? $nodes : [] as $class) {
+                $classes[\strtolower(\ltrim((string) $class, '\\'))] = true;
+            }
+            self::$extension_classes[$base_dir] = $classes;
+        }
+
+        return self::$extension_classes[$base_dir];
+    }
+
+    private static function readConfiguration(string $base_dir): ?\SimpleXMLElement
+    {
         foreach (['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'] as $file_name) {
             $config_path = $base_dir . \DIRECTORY_SEPARATOR . $file_name;
             if (\is_file($config_path)) {
                 $config = @\simplexml_load_file($config_path);
-                break;
+
+                return $config === false ? null : $config;
             }
         }
 
-        if ($config === false) {
-            return [];
-        }
+        return null;
+    }
 
-        $nodes = $config->xpath('/phpunit/testsuites/testsuite/directory|/phpunit/testsuites/testsuite/file');
+    /** @return list<string> */
+    private static function readTestSuitePaths(string $base_dir): array
+    {
+        $nodes = self::readConfiguration($base_dir)?->xpath('/phpunit/testsuites/testsuite/directory|/phpunit/testsuites/testsuite/file');
         if (!\is_array($nodes)) {
             return [];
         }
@@ -523,6 +552,15 @@ final class TestCaseHandler implements
             if (!$is_test) {
                 continue;
             }
+
+            self::useTestDoxFormatters(
+                $codebase,
+                $stmt_method,
+                $method_aliases,
+                $class_storage,
+                (string) $declaring_method_id,
+                $method_storage->location,
+            );
 
             $providers = self::getDataProviders($stmt_method, $method_aliases, $class_storage);
             $closure_providers = self::getClosureProviders($stmt_method, $method_aliases);
@@ -1630,6 +1668,49 @@ final class TestCaseHandler implements
         }
 
         return $providers;
+    }
+
+    /** PHPUnit calls the methods that #[TestDoxFormatter] and #[TestDoxFormatterExternal] name. */
+    private static function useTestDoxFormatters(
+        Codebase $codebase,
+        ClassMethod $method,
+        Aliases $aliases,
+        ClassLikeStorage $class,
+        string $test_method_id,
+        CodeLocation $location,
+    ): void {
+        foreach ($method->getAttrGroups() as $group) {
+            foreach ($group->attrs as $attribute) {
+                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
+                $external = $attribute_class === self::TEST_DOX_FORMATTER_EXTERNAL;
+                if (!$external && $attribute_class !== self::TEST_DOX_FORMATTER) {
+                    continue;
+                }
+
+                $args = self::attributeArguments($attribute);
+                $class_name = $external
+                    ? self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class)
+                    : $class->name;
+                $method_name = $args['methodName'] ?? $args[$external ? 1 : 0] ?? null;
+                $location = $location->setCommentLine($attribute->getStartLine());
+                if (
+                    $class_name === null
+                    || !$method_name instanceof String_
+                    || !$codebase->classOrInterfaceExists($class_name, $location)
+                ) {
+                    continue;
+                }
+
+                $formatter_id = $codebase->getDeclaringMethodId($class_name . '::' . $method_name->value);
+                if ($formatter_id !== null) {
+                    $codebase->methodExists(
+                        $formatter_id,
+                        calling_method_id: $test_method_id,
+                        code_location: $location,
+                    );
+                }
+            }
+        }
     }
 
     /** Whether an optional argument is left out or is the literal constant */

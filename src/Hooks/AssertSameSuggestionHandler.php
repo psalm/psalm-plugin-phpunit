@@ -233,7 +233,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
     /**
      * A union receiver such as TestCase|Helper may reach Helper::assertSame(), which has no assertNull().
      */
-    private static function onlyReachesAssert(MethodCall|StaticCall $call, AfterMethodCallAnalysisEvent $event): bool
+    public static function onlyReachesAssert(MethodCall|StaticCall $call, AfterMethodCallAnalysisEvent $event): bool
     {
         if ($call instanceof StaticCall) {
             return $call->class instanceof Name;
@@ -258,9 +258,11 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         AfterMethodCallAnalysisEvent $event,
     ): array {
         $methodName = $call->name;
-        // Virtual calls are skipped: their positions may not be the call's own
+        // Virtual calls are skipped: their positions may not be the call's own.
+        // A virtual name stands for a dynamic one, which the edit would break.
         if (
             !$methodName instanceof Identifier
+            || $methodName instanceof VirtualNode
             || $call instanceof VirtualNode
             || !self::onlyReachesAssert($call, $event)
         ) {
@@ -272,7 +274,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         return $dropLiteral === null ? [$rename] : [$rename, $dropLiteral];
     }
 
-    private static function isCountCall(Expr $expr, AfterMethodCallAnalysisEvent $event): bool
+    public static function isCountCall(Expr $expr, AfterMethodCallAnalysisEvent $event): bool
     {
         if ($expr instanceof FuncCall) {
             return $expr->name instanceof Name
