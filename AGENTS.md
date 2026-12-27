@@ -124,6 +124,8 @@ Psalm 7.0 and 7.1 require `psalm/plugin-phpunit: ^0.21` and never install 1.x.
   `--branch` sometimes returns stale runs. A failed job:
   `gh run view <id> --log-failed`.
 - Prefer a PR even when asked to fix something on master.
+- **Title:** a Conventional Commits header (`CONTRIBUTING.md`), as the release notes are built from the titles.
+  The "PR title" workflow checks it.
 - **Description:** follow skill `pr-description` (one-line bug + Before/After code blocks
   from a scenario of the PR that asserts the fix, nothing else). Use it to write new
   descriptions and to reformat existing ones when asked.
@@ -131,9 +133,11 @@ Psalm 7.0 and 7.1 require `psalm/plugin-phpunit: ^0.21` and never install 1.x.
 ## Merging and releasing (maintainers with merge rights)
 
 - Review the diff yourself, wait for green CI, then merge.
-- Tags have no `v` prefix (`0.21.1`, `0.21.0`, `0.20.4`). Create a release with
-  `gh release create <tag> --generate-notes --repo psalm/psalm-plugin-phpunit`; a one-line
-  summary above the generated notes is welcome for bigger releases (as in 0.21.0).
+- Tags have no `v` prefix (`1.4.0`, `0.22.1`). Release Drafter keeps a draft of the next 1.x release up to date
+  on every merge to `master` (`.github/config/release_drafter.yml`): review it and publish it. A one-line summary
+  above the notes is welcome for bigger releases (as in 0.21.0).
+- Releases from `0.22.x` have no draft:
+  `gh release create <tag> --target 0.22.x --latest=false --generate-notes --repo psalm/psalm-plugin-phpunit`.
 - Psalm 7.2 and later list `psalm/plugin-phpunit: ^0.21 || ^0.22 || ^1.0` in `require`: this
   plugin is bundled, so a release of it reaches `psalm.phar` users. Keep dev-only files out
   of the dist archive with `export-ignore` in `.gitattributes` (`tools/` was added in #168),
