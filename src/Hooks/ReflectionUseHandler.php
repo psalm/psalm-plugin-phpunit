@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Psalm\PhpUnitPlugin\Hooks;
 
 use Psalm\CodeLocation;
+use Psalm\PhpUnitPlugin\PhpUnit\Arguments;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
@@ -36,14 +37,13 @@ final class ReflectionUseHandler implements AfterClassLikeAnalysisInterface, Aft
             return;
         }
 
-        $args = [];
-        foreach ($call->getArgs() as $position => $arg) {
+        foreach ($call->getArgs() as $arg) {
             if ($arg->unpack) {
                 return;
             }
-            $args[$arg->name?->toString() ?? $position] = $arg->value;
         }
 
+        $args = Arguments::byName($call->getArgs());
         [$name, $position] = $comparison;
         $object = $args[$name] ?? $args[$position] ?? null;
         $method = $args['method'] ?? $args[$position + 1] ?? null;

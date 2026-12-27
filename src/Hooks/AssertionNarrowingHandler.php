@@ -11,6 +11,7 @@ use PhpParser\Node\Expr\Variable;
 use Psalm\Internal\Analyzer\Statements\Expression\ExpressionIdentifier;
 use Psalm\Internal\Analyzer\StatementsAnalyzer;
 use Psalm\Node\Expr\VirtualArrayDimFetch;
+use Psalm\PhpUnitPlugin\PhpUnit\AssertCall;
 use Psalm\Plugin\EventHandler\AfterCodebasePopulatedInterface;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterCodebasePopulatedEvent;
@@ -55,8 +56,6 @@ use Psalm\Type\Union;
  */
 final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface, AfterMethodCallAnalysisInterface
 {
-    private const ASSERT_CLASS_PREFIX = 'phpunit\\framework\\assert::';
-
     private const NARROWED_METHODS = [
         'assertarrayhaskey' => true,
         'assertarraynothaskey' => true,
@@ -95,13 +94,8 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     #[\Override]
     public static function afterMethodCallAnalysis(AfterMethodCallAnalysisEvent $event): void
     {
-        $methodId = \strtolower($event->getDeclaringMethodId());
-        if (!\str_starts_with($methodId, self::ASSERT_CLASS_PREFIX)) {
-            return;
-        }
-
-        $method = \substr($methodId, \strlen(self::ASSERT_CLASS_PREFIX));
-        if (!isset(self::NARROWED_METHODS[$method])) {
+        $method = AssertCall::name($event);
+        if ($method === null || !isset(self::NARROWED_METHODS[$method])) {
             return;
         }
 
@@ -117,7 +111,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         $second = self::operand($args[1] ?? $args[0] ?? null, $source);
         if ($first === null
             || $second === null
-            || !AssertSameSuggestionHandler::onlyReachesAssert($call, $event)
+            || !AssertCall::onlyReachesAssert($call, $event)
         ) {
             return;
         }

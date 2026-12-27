@@ -9,9 +9,10 @@ use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Identifier;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
-use Psalm\IssueBuffer;
 use Psalm\PhpUnitPlugin\Fix\EmptyAssertionFix;
+use Psalm\PhpUnitPlugin\Issue\FixableIssue;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEmptyAssertion;
+use Psalm\PhpUnitPlugin\PhpUnit\AssertCall;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterMethodCallAnalysisEvent;
 use Psalm\Type\Atomic;
@@ -38,8 +39,6 @@ use Psalm\Type\Union;
  */
 final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisInterface
 {
-    private const ASSERT_CLASS_PREFIX = 'phpunit\\framework\\assert::';
-
     /**
      * Lowercase method name => [name, the only falsy value => [replacement, code of the argument to insert]].
      * "bool" stands for false in an argument that is a bool. A missing value would narrow less.
@@ -77,7 +76,7 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
             || $arg === null
             || $arg->unpack
             || $arg->name !== null
-            || !\str_starts_with(\strtolower($event->getDeclaringMethodId()), self::ASSERT_CLASS_PREFIX)
+            || AssertCall::name($event) === null
         ) {
             return;
         }
@@ -96,13 +95,7 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
         );
         $fix = EmptyAssertionFix::of($call, $method, $inserted, $event);
 
-        if ($fix !== null && $event->getCodebase()->shouldFixIssue($issue, $source->getSuppressedIssues())) {
-            $event->setFileReplacements([...$event->getFileReplacements(), $fix]);
-
-            return;
-        }
-
-        IssueBuffer::accepts($issue, $source->getSuppressedIssues(), $fix !== null);
+        FixableIssue::report($event, $issue, $fix === null ? [] : [$fix], $source->getSuppressedIssues());
     }
 
     /**
@@ -112,7 +105,7 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
     {
         // An undefined offset is empty, but its type does not say it may be undefined.
         // assertSame(0, count(...)) is an UnspecificCountAssertion.
-        if ($expr instanceof ArrayDimFetch || AssertSameSuggestionHandler::isCountCall($expr, $event)) {
+        if ($expr instanceof ArrayDimFetch || AssertCall::isCount($expr, $event)) {
             return null;
         }
 

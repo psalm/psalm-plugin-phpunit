@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Psalm\PhpUnitPlugin\Hooks;
 
-use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\Closure;
@@ -13,6 +12,7 @@ use PhpParser\Node\Name;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\TestWithJson;
 use Psalm\Internal\Analyzer\MethodAnalyzer;
+use Psalm\PhpUnitPlugin\PhpUnit\Arguments;
 use Psalm\Plugin\EventHandler\AfterExpressionAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterExpressionAnalysisEvent;
 use Psalm\StatementsSource;
@@ -119,12 +119,7 @@ final class DatasetTypeHandler implements AfterExpressionAnalysisInterface
             return null;
         }
 
-        $args = [];
-        foreach ($expr->args as $position => $arg) {
-            if ($arg instanceof Arg) {
-                $args[$arg->name?->toString() ?? $position] = $arg->value;
-            }
-        }
+        $args = Arguments::byName($expr->args);
 
         return $args[$parameter] ?? $args[0] ?? null;
     }
