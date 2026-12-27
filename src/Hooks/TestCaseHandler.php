@@ -6,7 +6,6 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 
 use function count;
 
-use PhpParser\BuilderFactory;
 use PhpParser\Node;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\AttributeGroup;
@@ -48,10 +47,8 @@ use Psalm\Aliases;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
-use Psalm\Internal\Analyzer\Statements\Expression\SimpleTypeInferer;
 use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\Internal\MethodIdentifier;
-use Psalm\Internal\Provider\NodeDataProvider;
 use Psalm\Internal\Type\Comparator\TypeComparisonResult;
 use Psalm\Internal\Type\Comparator\UnionTypeComparator;
 use Psalm\Internal\Type\TemplateResult;
@@ -60,6 +57,7 @@ use Psalm\Issue;
 use Psalm\IssueBuffer;
 use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
 use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
+use Psalm\PhpUnitPlugin\Dataset\TestWithDatasets;
 use Psalm\PhpUnitPlugin\Fix\DataProviderFix;
 use Psalm\PhpUnitPlugin\Issue\IgnoredTestWith;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
@@ -432,7 +430,7 @@ final class TestCaseHandler implements
             $method_storage = $class_storage->methods[\strtolower($method->name->name)] ?? null;
             if (
                 $method_storage === null
-                || $providers === []
+                || ($providers === [] && !TestWithDatasets::isUsedBy($method_storage))
                 || \count($providers) < self::countProviderAttributes($method, $aliases)
             ) {
                 continue;
@@ -1754,16 +1752,7 @@ final class TestCaseHandler implements
                             ? $json_type->getSingleStringLiteral()->value
                             : null;
                     }
-                    /** @var mixed $values */
-                    $values = $string === null ? null : \json_decode($string, true);
-                    if (\is_array($values)) {
-                        $type = SimpleTypeInferer::infer(
-                            $codebase,
-                            new NodeDataProvider(),
-                            (new BuilderFactory())->val($values),
-                            $aliases,
-                        );
-                    }
+                    $type = $string === null ? null : TestWithDatasets::jsonType($codebase, $string, $aliases);
                 } else {
                     continue;
                 }
