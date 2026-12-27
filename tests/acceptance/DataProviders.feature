@@ -1,7 +1,7 @@
 Feature: Data providers
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Missing data provider is reported
     Given I have the following code
@@ -24,27 +24,6 @@ Feature: Data providers
     Then I see these errors
       | Type            | Message                                               |
       | UndefinedMethod | Provider method NS\MyTestCase::provide is not defined |
-    And I see no other errors
-
-  Scenario: Missing @dataProvider is reported on the line of the tag
-    Given I have the following code
-    """
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @param mixed $int
-         * @return void
-         * @dataProvider provide
-         */
-        public function testSomething($int) {
-          $this->assertEquals(1, $int);
-        }
-      }
-    """
-    When I run Psalm
-    Then I see these errors
-      | Type            | Message                                               | Line |
-      | UndefinedMethod | Provider method NS\MyTestCase::provide is not defined | 10   |
     And I see no other errors
 
   Scenario: Missing #[DataProvider] is reported on the line of its own attribute
@@ -95,30 +74,6 @@ Feature: Data providers
       | InvalidReturnType | Providers must return iterable<array-key, array<array-key, mixed>>, iterable[pure]<int, int> provided |
     And I see no other errors
 
-  Scenario: Valid iterable data provider is allowed
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide() {
-          yield [1];
-        }
-
-        /**
-         * @dataProvider provide
-         */
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
   Scenario: Valid iterable #[DataProvider] is allowed
     Given I have the following code
       """
@@ -142,33 +97,6 @@ Feature: Data providers
       """
     When I run Psalm
     Then I see no errors
-
-  Scenario: Non-static @dataProvider is reported
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public function provide() {
-          yield [1];
-        }
-
-        /**
-         * @dataProvider provide
-         */
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                | Message                                                     |
-      | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be static |
-    And I see no other errors
 
   Scenario: Non-static #[DataProvider] is reported
     Given I have the following code
@@ -195,33 +123,6 @@ Feature: Data providers
     Then I see these errors
       | Type                | Message                                                     |
       | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be static |
-    And I see no other errors
-
-  Scenario: Non-public @dataProvider is reported
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        protected static function provide() {
-          yield [1];
-        }
-
-        /**
-         * @dataProvider provide
-         */
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                | Message                                                     |
-      | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be public |
     And I see no other errors
 
   Scenario: Non-public #[DataProvider] is reported
@@ -277,64 +178,6 @@ Feature: Data providers
       | Type                | Message                                                     |
       | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be public |
       | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be static |
-    And I see no other errors
-
-  Scenario: Non-static external data provider is reported
-    Given I have the following code
-      """
-      /** @psalm-pure */
-      final class External {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public function provide() {
-          yield [1];
-        }
-      }
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider External::provide
-         */
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                | Message                                                   |
-      | InvalidDataProvider | Data provider method NS\External::provide must be static |
-    And I see no other errors
-
-  Scenario: Non-public external data provider is reported
-    Given I have the following code
-      """
-      /** @psalm-pure */
-      final class External {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        protected static function provide() {
-          yield [1];
-        }
-      }
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider External::provide
-         */
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                | Message                                                   |
-      | InvalidDataProvider | Data provider method NS\External::provide must be public |
     And I see no other errors
 
   Scenario: #[DataProvider] naming another class is reported, as PHPUnit looks it up on the test class
@@ -557,42 +400,7 @@ Feature: Data providers
       | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be public |
     And I see no other errors
 
-  Scenario: Non-static implementation of an abstract @dataProvider is reported
-    Given I have the following code
-      """
-      abstract class BaseTestCase extends TestCase {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        abstract public function provide();
-
-        /**
-         * @dataProvider provide
-         */
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-
-      final class MyTestCase extends BaseTestCase {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        #[\Override]
-        public function provide() {
-          yield [1];
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                | Message                                                     |
-      | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be static |
-    And I see no other errors
-
-  Scenario: Static implementation of an abstract @dataProvider is not reported
+  Scenario: Static implementation of an abstract data provider is not reported
     Given I have the following code
       """
       abstract class BaseTestCase extends TestCase {
@@ -602,9 +410,7 @@ Feature: Data providers
          */
         abstract public static function provide();
 
-        /**
-         * @dataProvider provide
-         */
+        #[\PHPUnit\Framework\Attributes\DataProvider('provide')]
         public function testSomething(int $int): void {
           $this->assertSame(1, $int);
         }
@@ -961,80 +767,7 @@ Feature: Data providers
     When I run Psalm
     Then I see no errors
 
-  Scenario: Docblock data provider is ignored when the test has a #[DataProvider] attribute
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes;
-
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide() {
-          yield [1];
-        }
-
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public function legacy() {
-          yield [1];
-        }
-
-        /**
-         * @dataProvider legacy
-         */
-        #[Attributes\DataProvider('provide')]
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: Docblock data provider is ignored when the test has another PHPUnit attribute
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes;
-
-      /** @psalm-pure */
-      final class External {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide() {
-          yield [1];
-        }
-      }
-
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public function legacy() {
-          yield [1];
-        }
-
-        /**
-         * @dataProvider legacy
-         */
-        #[Attributes\DataProviderExternal(External::class, 'provide')]
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: Multiple valid iterable @dataProvider are allowed, and all are used
+  Scenario: Multiple valid iterable #[DataProvider] are allowed, and all are used
     Given I have the following code
       """
       use PHPUnit\Framework\Attributes;
@@ -1057,10 +790,8 @@ Feature: Data providers
           yield [1];
         }
 
-        /**
-         * @dataProvider provider1
-         * @dataProvider provider2
-         */
+        #[\PHPUnit\Framework\Attributes\DataProvider('provider1')]
+        #[\PHPUnit\Framework\Attributes\DataProvider('provider2')]
         public function testSomething(int $int): void {
           $this->assertSame(1, $int);
         }
@@ -1383,24 +1114,6 @@ Feature: Data providers
       | UnusedMethod | Cannot find any calls to private method NS\MyTestCase::testHelper |
     And I see no other errors
 
-  Scenario: Docblock data provider next to a PHPUnit attribute that is not a provider is not resolved
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes\Group;
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider provideCents
-         */
-        #[Group('money')]
-        public function testCents(int $cents = 100): void {
-          $this->assertSame(100, $cents);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
   Scenario: A trait test imported as protected is checked under the public name it is also imported with
     Given I have the following code
       """
@@ -1438,7 +1151,7 @@ Feature: Data providers
       | InvalidArgument | Argument 1 of NS\HelperTrait::check expects int, string provided by NS\MyTestCase::provide():(iterable[pure]<int, list{string}>) |
     And I see no other errors
 
-  Scenario: Invalid implementation of an abstract data provider of an inherited @test method is reported
+  Scenario: Invalid implementation of an abstract data provider of an inherited #[Test] method is reported
     Given I have the following code
       """
       abstract class BaseTestCase extends TestCase {
@@ -1448,10 +1161,8 @@ Feature: Data providers
          */
         abstract public function provide();
 
-        /**
-         * @test
-         * @dataProvider provide
-         */
+        #[\PHPUnit\Framework\Attributes\Test]
+        #[\PHPUnit\Framework\Attributes\DataProvider('provide')]
         public function check(int $int): void {
           $this->assertSame(1, $int);
         }
@@ -1718,3 +1429,605 @@ Feature: Data providers
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: Psalter makes data providers public static
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class Order {
+        public function total(): int {
+          return 1;
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        public function instance(): iterable {
+          yield [1];
+        }
+
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        #[\Deprecated('a private function')]
+        private function privateInstance(): iterable {
+          yield [self::one()];
+        }
+
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        final protected static function protectedStatic(): iterable {
+          yield [1];
+        }
+
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        function noVisibility(): iterable {
+          yield [count([Order::class, 'total'])];
+        }
+
+        /** @psalm-pure */
+        private static function one(): int {
+          return 1;
+        }
+
+        #[DataProvider('instance')]
+        #[DataProvider('privateInstance')]
+        #[DataProvider('protectedStatic')]
+        #[DataProvider('noVisibility')]
+        public function testFirst(int $int): void {
+          $this->assertGreaterThan(0, $int);
+        }
+
+        #[DataProvider('instance')]
+        #[DataProvider('privateInstance')]
+        public function testSecond(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+      """
+    When I run Psalter with the issues "InvalidDataProvider"
+    Then the code is
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class Order {
+        public function total(): int {
+          return 1;
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        public static function instance(): iterable {
+          yield [1];
+        }
+
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        #[\Deprecated('a private function')]
+        public static function privateInstance(): iterable {
+          yield [self::one()];
+        }
+
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        final public static function protectedStatic(): iterable {
+          yield [1];
+        }
+
+        /**
+         * @return iterable<int, array{int}>
+         * @psalm-pure
+         */
+        static function noVisibility(): iterable {
+          yield [count([Order::class, 'total'])];
+        }
+
+        /** @psalm-pure */
+        private static function one(): int {
+          return 1;
+        }
+
+        #[DataProvider('instance')]
+        #[DataProvider('privateInstance')]
+        #[DataProvider('protectedStatic')]
+        #[DataProvider('noVisibility')]
+        public function testFirst(int $int): void {
+          $this->assertGreaterThan(0, $int);
+        }
+
+        #[DataProvider('instance')]
+        #[DataProvider('privateInstance')]
+        public function testSecond(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Psalter fixes the data providers of a parent and of another class in their own file
+    Given I have the following code in "shared.php"
+      """
+      <?php
+      namespace NS;
+
+      abstract class BaseTestCase extends \PHPUnit\Framework\TestCase {
+        protected function ofParent(): array {
+          return [[1]];
+        }
+      }
+
+      final class External {
+        private function ofExternal(): array {
+          return [[1]];
+        }
+      }
+      """
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\DataProviderExternal;
+
+      final class FirstTestCase extends BaseTestCase {
+        #[DataProvider('ofParent')]
+        #[DataProviderExternal(External::class, 'ofExternal')]
+        public function testFirst(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class SecondTestCase extends BaseTestCase {
+        #[DataProvider('ofParent')]
+        #[DataProviderExternal(External::class, 'ofExternal')]
+        public function testSecond(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+      """
+    When I run Psalter with the issues "InvalidDataProvider"
+    Then the code is
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\DataProviderExternal;
+
+      final class FirstTestCase extends BaseTestCase {
+        #[DataProvider('ofParent')]
+        #[DataProviderExternal(External::class, 'ofExternal')]
+        public function testFirst(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class SecondTestCase extends BaseTestCase {
+        #[DataProvider('ofParent')]
+        #[DataProviderExternal(External::class, 'ofExternal')]
+        public function testSecond(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+      """
+    And the code in "shared.php" is
+      """
+      <?php
+      namespace NS;
+
+      abstract class BaseTestCase extends \PHPUnit\Framework\TestCase {
+        public static function ofParent(): array {
+          return [[1]];
+        }
+      }
+
+      final class External {
+        public static function ofExternal(): array {
+          return [[1]];
+        }
+      }
+      """
+
+  Scenario: Psalter keeps data providers that may need an instance
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        public function two(): int {
+          return 2;
+        }
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        private function one(): int {
+          return 1;
+        }
+
+        public static function three(): int {
+          return 3;
+        }
+
+        public function usesThis(): array {
+          return [[array_sum(array_map(fn(int $int): int => $int + $this->one(), [1]))]];
+        }
+
+        public function variable(): array {
+          $name = 'this';
+          return [[(int) ($$name === null)]];
+        }
+
+        public function compacted(): array {
+          return [[count(compact('this'))]];
+        }
+
+        public function evaluated(): array {
+          return [[(int) eval('return $this->one();')]];
+        }
+
+        public function included(): array {
+          return [[(int) include 'one.php']];
+        }
+
+        public function parentCall(): array {
+          return [[parent::two()]];
+        }
+
+        public function staticCall(): array {
+          return [[static::three()]];
+        }
+
+        public function selfCall(): array {
+          return [[self::one()]];
+        }
+
+        public function control(): array {
+          return [[self::three()]];
+        }
+
+        #[DataProvider('usesThis')]
+        #[DataProvider('variable')]
+        #[DataProvider('compacted')]
+        #[DataProvider('evaluated')]
+        #[DataProvider('included')]
+        #[DataProvider('parentCall')]
+        #[DataProvider('staticCall')]
+        #[DataProvider('selfCall')]
+        #[DataProvider('control')]
+        public function testAll(int $int): void {
+          $this->assertGreaterThan(0, $int);
+        }
+      }
+      """
+    When I run Psalter with the issues "InvalidDataProvider"
+    Then the code is
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        public function two(): int {
+          return 2;
+        }
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        private function one(): int {
+          return 1;
+        }
+
+        public static function three(): int {
+          return 3;
+        }
+
+        public function usesThis(): array {
+          return [[array_sum(array_map(fn(int $int): int => $int + $this->one(), [1]))]];
+        }
+
+        public function variable(): array {
+          $name = 'this';
+          return [[(int) ($$name === null)]];
+        }
+
+        public function compacted(): array {
+          return [[count(compact('this'))]];
+        }
+
+        public function evaluated(): array {
+          return [[(int) eval('return $this->one();')]];
+        }
+
+        public function included(): array {
+          return [[(int) include 'one.php']];
+        }
+
+        public function parentCall(): array {
+          return [[parent::two()]];
+        }
+
+        public function staticCall(): array {
+          return [[static::three()]];
+        }
+
+        public function selfCall(): array {
+          return [[self::one()]];
+        }
+
+        public static function control(): array {
+          return [[self::three()]];
+        }
+
+        #[DataProvider('usesThis')]
+        #[DataProvider('variable')]
+        #[DataProvider('compacted')]
+        #[DataProvider('evaluated')]
+        #[DataProvider('included')]
+        #[DataProvider('parentCall')]
+        #[DataProvider('staticCall')]
+        #[DataProvider('selfCall')]
+        #[DataProvider('control')]
+        public function testAll(int $int): void {
+          $this->assertGreaterThan(0, $int);
+        }
+      }
+      """
+
+  Scenario: Psalter keeps data providers that other declarations or PHPUnit depend on, and suppressed ones
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class ParentTestCase extends TestCase {
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class OverridesTestCase extends ParentTestCase {
+        #[\Override]
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      interface Provides {
+        public function provide(): array;
+      }
+
+      final class ImplementsTestCase extends TestCase implements Provides {
+        #[\Override]
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      trait RequiresProvider {
+        abstract public function provide(): array;
+      }
+
+      final class ImplementsTraitTestCase extends TestCase {
+        use RequiresProvider;
+
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      trait ProvidesInTrait {
+        public function provide(): array {
+          return [[1]];
+        }
+      }
+
+      final class UsesTraitTestCase extends TestCase {
+        use ProvidesInTrait;
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class RunByPhpUnitTestCase extends TestCase {
+        private function testData(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('testData')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class CommentTestCase extends TestCase {
+        final /* why */ public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      /**
+       * @psalm-suppress InvalidDataProvider
+       */
+      final class SuppressedTestCase extends TestCase {
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class ControlTestCase extends TestCase {
+        private function control(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('control')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+      """
+    When I run Psalter with the issues "InvalidDataProvider"
+    Then the code is
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class ParentTestCase extends TestCase {
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class OverridesTestCase extends ParentTestCase {
+        #[\Override]
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      interface Provides {
+        public function provide(): array;
+      }
+
+      final class ImplementsTestCase extends TestCase implements Provides {
+        #[\Override]
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      trait RequiresProvider {
+        abstract public function provide(): array;
+      }
+
+      final class ImplementsTraitTestCase extends TestCase {
+        use RequiresProvider;
+
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      trait ProvidesInTrait {
+        public function provide(): array {
+          return [[1]];
+        }
+      }
+
+      final class UsesTraitTestCase extends TestCase {
+        use ProvidesInTrait;
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class RunByPhpUnitTestCase extends TestCase {
+        private function testData(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('testData')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class CommentTestCase extends TestCase {
+        final /* why */ public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      /**
+       * @psalm-suppress InvalidDataProvider
+       */
+      final class SuppressedTestCase extends TestCase {
+        public function provide(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('provide')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+
+      final class ControlTestCase extends TestCase {
+        public static function control(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('control')]
+        public function testIt(int $int): void {
+          $this->assertSame(1, $int);
+        }
+      }
+      """

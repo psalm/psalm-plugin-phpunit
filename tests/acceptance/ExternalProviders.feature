@@ -1,7 +1,7 @@
 Feature: External data providers
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: External providers are allowed
     Given I have the following code
@@ -19,59 +19,9 @@ Feature: External data providers
 
       final class MyTestCase extends TestCase {
         /**
-         * @dataProvider External::provide
          * @psalm-capabilities read-props
          */
-        public function testSomething(int $_p): void {}
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: External providers with parens are allowed
-    Given I have the following code
-      """
-      /** @psalm-pure */
-      final class External {
-        /**
-         * @return iterable<string, array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          yield "dataset name" => [1];
-        }
-      }
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider External::provide()
-         * @psalm-capabilities read-props
-         */
-        public function testSomething(int $_p): void {}
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: External fully qualified providers are allowed
-    Given I have the following code
-      """
-      /** @psalm-pure */
-      final class External {
-        /**
-         * @return iterable<string, array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          yield "dataset name" => [1];
-        }
-      }
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider \NS\External::provide
-         * @psalm-capabilities read-props
-         */
+        #[\PHPUnit\Framework\Attributes\DataProviderExternal(External::class, 'provide')]
         public function testSomething(int $_p): void {}
       }
       """
@@ -94,42 +44,14 @@ Feature: External data providers
 
       final class MyTestCase extends TestCase {
         /**
-         * @dataProvider External::provide
          * @psalm-capabilities read-props
          */
+        #[\PHPUnit\Framework\Attributes\DataProviderExternal(External::class, 'provide')]
         public function testSomething(int $_p): void {}
       }
       """
     When I run Psalm with dead code detection
     Then I see no errors
-
-  Scenario: Mismatched external providers are reported
-    Given I have the following code
-      """
-      /** @psalm-pure */
-      final class External {
-        /**
-         * @return iterable<string, array<int,string>>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          yield "dataset name" => ["1"];
-        }
-      }
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider External::provide
-         * @psalm-capabilities read-props
-         */
-        public function testSomething(int $_p): void {}
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type            | Message                                                                                                                                  |
-      | InvalidArgument | Argument 1 of NS\MyTestCase::testSomething expects int, string provided by NS\External::provide():(iterable[pure]<string, array<int, string>>) |
-    And I see no other errors
 
   Scenario: External providers are available even when Psalm is asked to analyze single test case
     Given I have the following code in "test.php"
@@ -140,9 +62,9 @@ Feature: External data providers
 
       final class MyTestCase extends TestCase {
         /**
-         * @dataProvider External::provide
          * @psalm-capabilities read-props
          */
+        #[\PHPUnit\Framework\Attributes\DataProviderExternal(External::class, 'provide')]
         public function testSomething(int $_p): void {}
       }
       """
@@ -185,23 +107,6 @@ Feature: External data providers
     And the config uses the autoloader "autoload.php"
     When I run Psalm on "test.php"
     Then I see no errors
-
-  Scenario: Missing external provider classes are reported
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @dataProvider External::provide
-         * @psalm-capabilities read-props
-         */
-        public function testSomething(int $_p): void {}
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type           | Message                          |
-      | UndefinedClass | Class NS\External does not exist |
-    And I see no other errors
 
   Scenario: Unreferenced external providers are still marked as unused
     Given I have the following code
@@ -553,89 +458,6 @@ Feature: External data providers
     Then I see these errors
       | Type            | Message                                                                                                                                      |
       | InvalidArgument | Argument 1 of NS\MyTestCase::testInTrait expects int, string provided by NS\External::provide():(iterable[pure]<string, array<int, string>>) |
-    And I see no other errors
-
-  Scenario: Docblock providers of a trait test are resolved relative to the test case, not the trait
-    Given I have the following code in "trait.php"
-      """
-      <?php
-      namespace Shared;
-
-      trait MyTestTrait {
-        /**
-         * @dataProvider Fixtures::provide
-         */
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    And I have the following code in "fixtures.php"
-      """
-      <?php
-
-      /** @psalm-pure */
-      final class Fixtures {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide() {
-          yield [1];
-        }
-      }
-      """
-    And I have the following code in "test.php"
-      """
-      <?php
-
-      use PHPUnit\Framework\TestCase;
-
-      final class MyTestCase extends TestCase {
-        use Shared\MyTestTrait;
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: Docblock data provider is unused when the test has a #[DataProviderExternal] attribute
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes;
-
-      /** @psalm-pure */
-      final class External {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide() {
-          yield [1];
-        }
-      }
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @return iterable<int,array<int,int>>
-         * @psalm-pure
-         */
-        public static function legacy() {
-          yield [1];
-        }
-
-        /**
-         * @dataProvider legacy
-         */
-        #[Attributes\DataProviderExternal(External::class, 'provide')]
-        public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see these errors
-      | Type                 | Message                                               |
-      | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::legacy |
     And I see no other errors
 
   Scenario: Missing #[DataProviderExternal] class is reported once by Psalm

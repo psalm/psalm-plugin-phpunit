@@ -1,36 +1,7 @@
 Feature: Dependencies
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
-
-  Scenario: @depends values are not required from the @dataProvider
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        public function testOne(): string {
-          $this->assertTrue(true);
-          return 'bar';
-        }
-
-        /**
-         * @dataProvider provide
-         * @depends testOne
-         */
-        public function testSecond(string $foo, string $bar): void {
-          $this->assertSame($foo, $bar);
-        }
-
-        /**
-         * @return iterable<int, array{string}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          return [['foo']];
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: #[Depends] values are not required from the #[DataProvider]
     Given I have the following code
@@ -69,7 +40,7 @@ Feature: Dependencies
     When I run Psalm
     Then I see no errors
 
-  Scenario: @depends values are not checked against dataset values of an array provider
+  Scenario: #[DependsUsingDeepClone] values are not checked against dataset values of an array provider
     Given I have the following code
       """
       final class MyTestCase extends TestCase {
@@ -78,10 +49,8 @@ Feature: Dependencies
           return 1;
         }
 
-        /**
-         * @dataProvider provide
-         * @depends clone testOne
-         */
+        #[\PHPUnit\Framework\Attributes\DataProvider('provide')]
+        #[\PHPUnit\Framework\Attributes\DependsUsingDeepClone('testOne')]
         public function testSecond(string $foo, int $bar): void {
           $this->assertSame($foo, (string) $bar);
         }
@@ -260,7 +229,7 @@ Feature: Dependencies
       | InvalidArgument | Argument 2 of NS\MyTestCase::testSecond expects int, string provided by NS\MyTestCase::provide():(iterable<int, list{string, string}>) |
     And I see no other errors
 
-  Scenario: Dependencies differing only by a negated clone modifier pass a single value
+  Scenario: Dependencies on one test that differ only in how the value is cloned pass a single value
     Given I have the following code
       """
       final class MyTestCase extends TestCase {
@@ -269,12 +238,10 @@ Feature: Dependencies
           return 'bar';
         }
 
-        /**
-         * @dataProvider provide
-         * @depends testOne
-         * @depends !clone testOne
-         * @depends !shallowClone testOne
-         */
+        #[\PHPUnit\Framework\Attributes\DataProvider('provide')]
+        #[\PHPUnit\Framework\Attributes\Depends('testOne')]
+        #[\PHPUnit\Framework\Attributes\DependsUsingDeepClone('testOne')]
+        #[\PHPUnit\Framework\Attributes\DependsUsingShallowClone('testOne')]
         public function testSecond(string $foo, string $baz, string $bar): void {
           $this->assertSame($foo, $bar . $baz);
         }
@@ -353,40 +320,6 @@ Feature: Dependencies
       | Type            | Message |
       | InvalidArgument | Argument 1 of NS\MyTestCase::testSecond is not optional, but possibly undefined string provided by NS\MyTestCase::provide():(iterable<int, array{0?: string}>) |
       | TooFewArguments | Too few arguments for NS\MyTestCase::testSecond - expecting at least 1, but saw 0 provided by NS\MyTestCase::provide():(iterable<int, array{0?: string}>) |
-    And I see no other errors
-
-  Scenario: @depends is ignored when the test has PHPUnit attributes
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes\DataProvider;
-
-      final class MyTestCase extends TestCase {
-        public function testOne(): string {
-          $this->assertTrue(true);
-          return 'bar';
-        }
-
-        /**
-         * @depends testOne
-         */
-        #[DataProvider('provide')]
-        public function testSecond(string $foo, string $bar): void {
-          $this->assertSame($foo, $bar);
-        }
-
-        /**
-         * @return iterable<int, array{string}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          return [['foo']];
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type            | Message                                                                                                                                                  |
-      | TooFewArguments | Too few arguments for NS\MyTestCase::testSecond - expecting at least 2, but saw 1 provided by NS\MyTestCase::provide():(iterable<int, list{string}>) |
     And I see no other errors
 
   Scenario: Variadic params are still checked against provider values when the test has a dependency

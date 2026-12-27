@@ -17,7 +17,7 @@ Example: `fix(mocks): report undefined methods on unions of mocks`
     * `perf`: makes analysis faster without changing its results
     * otherwise the purpose: `refactor`, `test`, `docs`, `build` (dependencies), `ci` or `chore`
 2. The scope is optional. Use the feature area: `providers`, `mocks`, `assertions`, `metadata`, `hooks`, `stubs`.
-3. Mark a change that users must act on with `!`: `feat(metadata)!: report docblock annotations on PHPUnit 11`.
+3. Mark a change that users must act on with `!`: `build!: drop support for PHPUnit 11`.
 4. Write the description in the imperative mood, start it with a lowercase letter, and leave out the final period and the issue number. Reference the issue in the PR body (`Fixes #123`).
 
 `feat` and `!` raise the minor version, everything else the patch version.

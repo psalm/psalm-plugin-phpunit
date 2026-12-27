@@ -33,10 +33,10 @@ use Traversable;
  * Reports method names that the doubled class doesn't have, and willReturn() values that the method's native
  * return type rejects: PHPUnit throws for both at runtime.
  *
- * For ->method('name'), methods declared with @method and methods served by __call() are accepted, as
- * PHPUnit 11 has no way to tell them apart from real ones in a type (the same trade-off phpstan-phpunit
- * makes). The names given to createPartialMock(), onlyMethods() and the createConfigured*() factories are
- * checked against a class that is named literally, so only real methods count there.
+ * For ->method('name'), methods declared with @method and methods served by __call() are accepted, as there is
+ * no way to tell them apart from real ones in a type (the same trade-off phpstan-phpunit makes). The names given
+ * to createPartialMock(), onlyMethods() and the createConfigured*() factories are checked against a class that is
+ * named literally, so only real methods count there.
  */
 final class MockMethodHandler implements AfterExpressionAnalysisInterface, AfterMethodCallAnalysisInterface
 {
@@ -45,7 +45,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface, After
         'phpunit\\framework\\mockobject\\stub',
     ];
 
-    /** What expects() returns: PHPUnit 11 (Builder\*), PHPUnit 12 and 13 */
+    /** What expects() returns in the first PHPUnit 12 releases (Builder\*), in later ones and in 13 */
     private const EXPECTATION_BUILDERS = [
         'phpunit\\framework\\mockobject\\builder\\invocationmocker',
         'phpunit\\framework\\mockobject\\builder\\invocationstubber',
@@ -62,7 +62,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface, After
         'phpunit\\framework\\testcase::createconfiguredstub' => true,
     ];
 
-    /** onlyMethods() of PHPUnit 11, then of PHPUnit 12 and 13 */
+    /** onlyMethods() of the first PHPUnit 12 releases, then of later ones and of 13 */
     private const ONLY_METHODS = [
         'phpunit\\framework\\mockobject\\mockbuilder::onlymethods',
         'phpunit\\framework\\mockobject\\testdoublebuilder::onlymethods',

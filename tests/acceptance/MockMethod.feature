@@ -1,7 +1,7 @@
 Feature: Mocked method names
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Mocking an undefined method is reported
     Given I have the following code
