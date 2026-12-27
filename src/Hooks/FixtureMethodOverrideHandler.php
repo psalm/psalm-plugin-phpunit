@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Psalm\PhpUnitPlugin\Hooks;
 
 use PhpParser\Node\Name;
-use Psalm\PhpUnitPlugin\FixtureMethods;
+use Psalm\PhpUnitPlugin\PhpUnit\FixtureMethods;
 use Psalm\Plugin\EventHandler\AfterClassLikeVisitInterface;
 use Psalm\Plugin\EventHandler\AfterCodebasePopulatedInterface;
 use Psalm\Plugin\EventHandler\Event\AfterClassLikeVisitEvent;

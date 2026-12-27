@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Psalm\PhpUnitPlugin;
+namespace Psalm\PhpUnitPlugin\Issue;
 
 use Psalm\CodeLocation;
 use Psalm\StatementsSource;

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Psalm\PhpUnitPlugin;
+namespace Psalm\PhpUnitPlugin\PhpUnit;
 
 use PHPUnit\Runner\Version;
 
