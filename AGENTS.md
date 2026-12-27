@@ -41,6 +41,9 @@ Layout:
 - `src/Hooks/DocblockMetadataHandler.php`, `src/Issue/IgnoredDocblockMetadata.php` and
   `src/DocblockSpecials.php`: PHPUnit ignores docblock metadata, so the plugin only reports it.
 - `src/PhpUnitVersion.php`: the behaviour that differs between the supported versions of PHPUnit.
+- `src/Hooks/ReflectionUseHandler.php`: the hooks that mark what PHPUnit reaches through reflection as used: the
+  method `assertObjectEquals()` calls and the extensions of `phpunit.xml`. `TestCaseHandler` does it for the metadata
+  of tests (hooks, providers, TestDox formatters).
 - `src/Hooks/MissingParentCallHandler.php` and `src/Issue/MissingParentCall.php`: the
   `AfterClassLikeAnalysis` hook and plugin issue for `setUp()`-style overrides without a `parent::` call.
 - `src/Hooks/FixtureMethodOverrideHandler.php`: registered only for the plugin option
@@ -224,6 +227,8 @@ workaround explicitly in the report.
   - `Given PHPUnit declares the DataProvider flags` adds `tools/behat/stubs/DataProviderFlags.phpstub`: the
     `validateArgumentCount` and `skipWhenEmpty` parameters of `#[DataProvider]` and `#[DataProviderExternal]`,
     which older PHPUnit releases don't declare;
+  - `Given PHPUnit declares the TestDox formatter attributes` adds `tools/behat/stubs/TestDoxFormatter.phpstub`, as
+    the real attributes only exist since PHPUnit 12.3;
   - `When I run Psalm with dead code detection` adds `--find-dead-code`;
     `When I run Psalm on "<file>"` and `Then I see exit code N` also exist.
   - `When I run Psalter with the issues "X"` runs `vendor/bin/psalter --issues=X` in the scenario
