@@ -163,6 +163,18 @@ final class DatasetBinding
         return new self($arguments, $unknown, $duplicate, $missing);
     }
 
+    /** @psalm-pure */
+    public static function hasStringKeys(TKeyedArray $dataset_type, bool $required_only = false): bool
+    {
+        foreach ($dataset_type->properties as $key => $type) {
+            if (\is_string($key) && !($required_only && $type->possibly_undefined)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * An unsealed dataset may carry further string keys, which can supply the parameter if one of them can be named
      * after it and its value can be passed to it.

@@ -8,6 +8,7 @@ use Psalm\Codebase;
 use Psalm\Internal\Analyzer\MethodAnalyzer;
 use Psalm\Internal\MethodIdentifier;
 use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
+use Psalm\PhpUnitPlugin\Dataset\ProviderType;
 use Psalm\PhpUnitPlugin\Dataset\TestWithDatasets;
 use Psalm\PhpUnitPlugin\PhpUnit\TestMethod;
 use Psalm\Plugin\EventHandler\BeforeStatementAnalysisInterface;
@@ -199,7 +200,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
             return null;
         }
 
-        $return_type = TestCaseHandler::expandForMethod($codebase, $return_type, $class . '::' . $method, $class);
+        $return_type = ProviderType::expand($codebase, $return_type, $class . '::' . $method, $class);
         if ($return_type->hasTemplate()) {
             return null;
         }
@@ -219,7 +220,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
             return null;
         }
 
-        $datasets = TestCaseHandler::unionizeIterables($codebase, new Union($iterables))->type_params[1];
+        $datasets = ProviderType::unionizeIterables($codebase, new Union($iterables))->type_params[1];
         $dataset = $datasets->isSingleAtomic() ? $datasets->getSingleAtomic() : null;
 
         return $dataset instanceof TArray || $dataset instanceof TKeyedArray ? $dataset : null;
@@ -254,7 +255,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
         }
 
         // PHPUnit appends the return values of depended-upon tests, which cannot follow named arguments
-        if ($has_dependencies && TestCaseHandler::hasStringKeys($dataset, true)) {
+        if ($has_dependencies && DatasetBinding::hasStringKeys($dataset, true)) {
             return [];
         }
 
