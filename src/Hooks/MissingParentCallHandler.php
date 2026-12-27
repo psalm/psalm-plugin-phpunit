@@ -4,15 +4,10 @@ declare(strict_types=1);
 
 namespace Psalm\PhpUnitPlugin\Hooks;
 
-use PhpParser\Node;
-use PhpParser\Node\Expr\StaticCall;
-use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitor;
-use PhpParser\NodeVisitorAbstract;
 use Psalm\Codebase;
 use Psalm\IssueBuffer;
+use Psalm\PhpUnitPlugin\FixtureMethods;
 use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Suppressions;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
@@ -26,16 +21,6 @@ use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
 final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
 {
     private const TEST_CASE = 'phpunit\\framework\\testcase';
-
-    /** @var array<string, string> lowercase method name => method name */
-    private const HOOKS = [
-        'setup' => 'setUp',
-        'teardown' => 'tearDown',
-        'setupbeforeclass' => 'setUpBeforeClass',
-        'teardownafterclass' => 'tearDownAfterClass',
-        'assertpreconditions' => 'assertPreConditions',
-        'assertpostconditions' => 'assertPostConditions',
-    ];
 
     #[\Override]
     public static function afterStatementAnalysis(AfterClassLikeAnalysisEvent $event)
@@ -53,7 +38,7 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
         $parentStorage = $codebase->classlike_storage_provider->get($storage->parent_class);
         $source = $event->getStatementsSource();
 
-        foreach (self::HOOKS as $methodNameLc => $methodName) {
+        foreach (FixtureMethods::NAMES as $methodNameLc => $methodName) {
             $declaringId = $storage->declaring_method_ids[$methodNameLc] ?? null;
             $appearingId = $storage->appearing_method_ids[$methodNameLc] ?? null;
             $parentId = $parentStorage->declaring_method_ids[$methodNameLc] ?? null;
@@ -86,7 +71,16 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
             if (
                 $method === null
                 || $method->stmts === null
-                || self::callsParent($method->stmts, $methodNameLc, \strtolower((string) $parentId), $codebase)
+                || FixtureMethods::callsParent(
+                    $method->stmts,
+                    $methodNameLc,
+                    static fn(Name $class): bool => self::resolvesToParentMethod(
+                        $class,
+                        $methodNameLc,
+                        \strtolower((string) $parentId),
+                        $codebase,
+                    ),
+                )
             ) {
                 continue;
             }
@@ -109,82 +103,37 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
     }
 
     /**
-     * Calls in nested closures and classes may never run, so they don't count.
-     *
-     * @param array<Node\Stmt> $stmts
+     * An ancestor's name (A::setUp() in C extends B extends A) is the parent's implementation too
+     * when it resolves to the same declaration.
      */
-    private static function callsParent(
-        array $stmts,
+    private static function resolvesToParentMethod(
+        Name $name,
         string $methodNameLc,
         string $parentMethodIdLc,
         Codebase $codebase,
     ): bool {
-        $visitor = new class ($methodNameLc, $parentMethodIdLc, $codebase) extends NodeVisitorAbstract {
-            public bool $found = false;
+        $lowerName = $name->toLowerString();
+        if ($lowerName === 'parent') {
+            return true;
+        }
 
-            public function __construct(
-                private readonly string $methodNameLc,
-                private readonly string $parentMethodIdLc,
-                private readonly Codebase $codebase,
-            ) {}
+        // self::setUp() and static::setUp() recurse into the override itself
+        if ($lowerName === 'self' || $lowerName === 'static') {
+            return false;
+        }
 
-            #[\Override]
-            public function enterNode(Node $node)
-            {
-                if ($node instanceof Node\FunctionLike || $node instanceof Node\Stmt\ClassLike) {
-                    return NodeVisitor::DONT_TRAVERSE_CHILDREN;
-                }
+        $class = \ltrim((string) $name->getAttribute('resolvedName', ''), '\\');
+        if ($class === '') {
+            return false;
+        }
 
-                if (
-                    $node instanceof StaticCall
-                    && $node->class instanceof Name
-                    && $node->name instanceof Identifier
-                    && $node->name->toLowerString() === $this->methodNameLc
-                    && !$node->isFirstClassCallable()
-                    && $this->resolvesToParentMethod($node->class)
-                ) {
-                    $this->found = true;
+        // Psalm reports the unknown class itself, no need to add a second issue on top
+        if (!$codebase->classOrInterfaceExists($class)) {
+            return true;
+        }
 
-                    return NodeVisitor::STOP_TRAVERSAL;
-                }
+        $declaringId = $codebase->getDeclaringMethodId($class . '::' . $methodNameLc);
 
-                return null;
-            }
-
-            /**
-             * An ancestor's name (A::setUp() in C extends B extends A) is the parent's implementation too
-             * when it resolves to the same declaration.
-             */
-            private function resolvesToParentMethod(Name $name): bool
-            {
-                $lowerName = $name->toLowerString();
-                if ($lowerName === 'parent') {
-                    return true;
-                }
-
-                // self::setUp() and static::setUp() recurse into the override itself
-                if ($lowerName === 'self' || $lowerName === 'static') {
-                    return false;
-                }
-
-                $class = \ltrim((string) $name->getAttribute('resolvedName', ''), '\\');
-                if ($class === '') {
-                    return false;
-                }
-
-                // Psalm reports the unknown class itself, no need to add a second issue on top
-                if (!$this->codebase->classOrInterfaceExists($class)) {
-                    return true;
-                }
-
-                $declaringId = $this->codebase->getDeclaringMethodId($class . '::' . $this->methodNameLc);
-
-                return $declaringId !== null && \strtolower($declaringId) === $this->parentMethodIdLc;
-            }
-        };
-
-        (new NodeTraverser($visitor))->traverse($stmts);
-
-        return $visitor->found;
+        return $declaringId !== null && \strtolower($declaringId) === $parentMethodIdLc;
     }
 }
