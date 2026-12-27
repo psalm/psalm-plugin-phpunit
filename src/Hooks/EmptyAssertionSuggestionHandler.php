@@ -4,16 +4,13 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 
 use function count;
 
-use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Identifier;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
-use Psalm\FileManipulation;
-use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\IssueBuffer;
-use Psalm\Node\VirtualNode;
+use Psalm\PhpUnitPlugin\Fix\EmptyAssertionFix;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEmptyAssertion;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterMethodCallAnalysisEvent;
@@ -75,26 +72,18 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
 
         [$name, $replacements] = self::ASSERTIONS[$methodName->toLowerString()] ?? [null, []];
         $arg = $call->getArgs()[0] ?? null;
-        if ($name === null || $arg === null || $arg->unpack || $arg->name !== null) {
+        if (
+            $name === null
+            || $arg === null
+            || $arg->unpack
+            || $arg->name !== null
+            || !\str_starts_with(\strtolower($event->getDeclaringMethodId()), self::ASSERT_CLASS_PREFIX)
+        ) {
             return;
         }
 
-        $replacement = null;
-        if (\str_starts_with(\strtolower($event->getDeclaringMethodId()), self::ASSERT_CLASS_PREFIX)) {
-            $value = self::onlyFalsyValue($arg->value, $name === 'assertNotEmpty', $event);
-            $replacement = $value === null ? null : $replacements[$value] ?? null;
-        }
-
-        // Virtual calls (nullsafe) are not fixed: their positions may not be the call's own
-        $isFixable = $replacement !== null
-            && !$call instanceof VirtualNode
-            && AssertSameSuggestionHandler::onlyReachesAssert($call, $event);
-        $fix = null;
-        // Also without a replacement: this analysis has to refuse the ones other analyses of the call give
-        if ($event->getCodebase()->alter_code && !$call instanceof VirtualNode) {
-            $fix = self::vetoOtherFixes($methodName, $arg, $replacements, $isFixable ? $replacement : null, $event);
-        }
-
+        $value = self::onlyFalsyValue($arg->value, $name === 'assertNotEmpty', $event);
+        $replacement = $value === null ? null : $replacements[$value] ?? null;
         if ($replacement === null) {
             return;
         }
@@ -105,6 +94,7 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
             \sprintf('Use %s(%s) instead of %s()', $method, $inserted === '' ? '' : $inserted . ', ...', $name),
             new CodeLocation($source, $call),
         );
+        $fix = EmptyAssertionFix::of($call, $method, $inserted, $event);
 
         if ($fix !== null && $event->getCodebase()->shouldFixIssue($issue, $source->getSuppressedIssues())) {
             $event->setFileReplacements([...$event->getFileReplacements(), $fix]);
@@ -112,46 +102,7 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
             return;
         }
 
-        IssueBuffer::accepts($issue, $source->getSuppressedIssues(), $isFixable);
-    }
-
-    /**
-     * @param array<array-key, array{string, string}> $replacements
-     * @param array{string, string}|null $chosen
-     */
-    private static function vetoOtherFixes(
-        Identifier $methodName,
-        Arg $arg,
-        array $replacements,
-        ?array $chosen,
-        AfterMethodCallAnalysisEvent $event,
-    ): ?FileManipulation {
-        $filePath = $event->getStatementsSource()->getFilePath();
-        $nameEnd = $methodName->getEndFilePos() + 1;
-        $argStart = $arg->getStartFilePos();
-        $between = \substr($event->getCodebase()->getFileContents($filePath), $nameEnd, $argStart - $nameEnd);
-        $fix = null;
-        $offset = 0;
-
-        foreach ($replacements as $replacement) {
-            [$method, $inserted] = $replacement;
-            // Psalm keys edits by range, so each replacement starts one character later (within "assert"):
-            // analyses of a trait or loop that choose differently veto each other, and nothing changes
-            $manipulation = new FileManipulation(
-                $methodName->getStartFilePos() + $offset,
-                $argStart,
-                \substr($method, $offset) . $between . ($inserted === '' ? '' : $inserted . ', '),
-            );
-            ++$offset;
-
-            if ($replacement === $chosen) {
-                $fix = $manipulation;
-            } else {
-                FileManipulationBuffer::veto($filePath, $manipulation);
-            }
-        }
-
-        return $fix;
+        IssueBuffer::accepts($issue, $source->getSuppressedIssues(), $fix !== null);
     }
 
     /**

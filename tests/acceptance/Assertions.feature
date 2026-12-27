@@ -1204,137 +1204,63 @@ Feature: Assertions
     When I run Psalm
     Then I see no errors
 
-  Scenario: Psalter only fixes a call when every analysis of it gives the same replacement
+  Scenario: Psalter fixes only the plain empty assertions
     Given I have the following code
       """
-      trait Agreeing {
-        public function agreeing(): void {
-          self::assertEmpty($this->agreed());
+      trait Asserting {
+        public function inTrait(bool $flag): void {
+          self::assertEmpty($flag);
         }
       }
 
-      trait Disagreeing {
-        public function disagreeing(): void {
-          self::assertEmpty($this->disputed());
-        }
-      }
+      final class MyTestCase extends TestCase {
+        use Asserting;
 
-      trait Borrowed {
-        public function borrowed(): void {
-          self::assertEmpty($this->lent());
-        }
-      }
-
-      final class FirstTest extends TestCase {
-        use Agreeing;
-        use Disagreeing;
-        use Borrowed;
-
-        /** @psalm-pure */
-        private function agreed(): bool { return false; }
-        /** @psalm-pure */
-        private function disputed(): bool { return false; }
-        /** @psalm-pure */
-        private function lent(): bool { return false; }
-      }
-
-      final class SecondTest extends TestCase {
-        use Agreeing;
-        use Disagreeing;
-
-        /** @psalm-pure */
-        private function agreed(): bool { return false; }
-        /** @psalm-pure */
-        private function disputed(): int { return 0; }
-
-        public function loop(bool $stable, bool $changing): void {
+        public function check(MyTestCase|Helper $union, ?MyTestCase $nullable, bool $flag, bool $changing): void {
+          $union->assertEmpty($flag);
+          $nullable?->assertEmpty($flag);
+          /** @psalm-suppress UnspecificEmptyAssertion */
+          self::assertEmpty($flag);
           $value = $changing;
           for ($i = 0; $i < 3; $i++) {
-            self::assertEmpty($stable);
             self::assertEmpty($value);
             $value = $i;
           }
-        }
-
-        public function receivers(SecondTest|Helper $union, ?SecondTest $nullable, bool $flag): void {
-          $union->assertEmpty($flag);
-          $nullable?->assertEmpty($flag);
+          self::assertEmpty($flag);
         }
       }
 
       final class Helper {
-        use Borrowed;
-
-        /** @psalm-pure */
-        private function lent(): bool { return false; }
-
         public static function assertEmpty(mixed $actual): void { echo 1; }
       }
       """
     When I run Psalter with the issues "UnspecificEmptyAssertion"
     Then the code is
       """
-      trait Agreeing {
-        public function agreeing(): void {
-          self::assertFalse($this->agreed());
+      trait Asserting {
+        public function inTrait(bool $flag): void {
+          self::assertEmpty($flag);
         }
       }
 
-      trait Disagreeing {
-        public function disagreeing(): void {
-          self::assertEmpty($this->disputed());
-        }
-      }
+      final class MyTestCase extends TestCase {
+        use Asserting;
 
-      trait Borrowed {
-        public function borrowed(): void {
-          self::assertEmpty($this->lent());
-        }
-      }
-
-      final class FirstTest extends TestCase {
-        use Agreeing;
-        use Disagreeing;
-        use Borrowed;
-
-        /** @psalm-pure */
-        private function agreed(): bool { return false; }
-        /** @psalm-pure */
-        private function disputed(): bool { return false; }
-        /** @psalm-pure */
-        private function lent(): bool { return false; }
-      }
-
-      final class SecondTest extends TestCase {
-        use Agreeing;
-        use Disagreeing;
-
-        /** @psalm-pure */
-        private function agreed(): bool { return false; }
-        /** @psalm-pure */
-        private function disputed(): int { return 0; }
-
-        public function loop(bool $stable, bool $changing): void {
+        public function check(MyTestCase|Helper $union, ?MyTestCase $nullable, bool $flag, bool $changing): void {
+          $union->assertEmpty($flag);
+          $nullable?->assertEmpty($flag);
+          /** @psalm-suppress UnspecificEmptyAssertion */
+          self::assertEmpty($flag);
           $value = $changing;
           for ($i = 0; $i < 3; $i++) {
-            self::assertFalse($stable);
             self::assertEmpty($value);
             $value = $i;
           }
-        }
-
-        public function receivers(SecondTest|Helper $union, ?SecondTest $nullable, bool $flag): void {
-          $union->assertEmpty($flag);
-          $nullable?->assertEmpty($flag);
+          self::assertFalse($flag);
         }
       }
 
       final class Helper {
-        use Borrowed;
-
-        /** @psalm-pure */
-        private function lent(): bool { return false; }
-
         public static function assertEmpty(mixed $actual): void { echo 1; }
       }
       """
