@@ -255,6 +255,7 @@ Feature: Named datasets
     Then I see these errors
       | Type            | Message |
       | InvalidArgument | Argument 1 ($a) of NS\MyTestCase::testSomething is not optional, but possibly undefined int provided by NS\MyTestCase::provide():(iterable<int, array{a?: int}>) |
+      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() |
     And I see no other errors
 
   Scenario: Possibly undefined positional entries do not fill parameters
@@ -278,7 +279,10 @@ Feature: Named datasets
       }
       """
     When I run Psalm
-    Then I see no errors
+    Then I see these errors
+      | Type                     | Message |
+      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() |
+    And I see no other errors
 
   Scenario: Optional named entries for parameters filled by a positional entry are not checked
     Given I have the following code
@@ -301,7 +305,10 @@ Feature: Named datasets
       }
       """
     When I run Psalm
-    Then I see no errors
+    Then I see these errors
+      | Type                     | Message |
+      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() |
+    And I see no other errors
 
   Scenario: Int-keyed entries after a possibly undefined one are not bound to fixed parameters
     Given I have the following code
@@ -413,6 +420,7 @@ Feature: Named datasets
     Then I see these errors
       | Type            | Message |
       | TooFewArguments | Too few arguments for NS\MyTestCase::testSomething - parameter $b is not provided by NS\MyTestCase::provide():(iterable<int, array{a: int, ...<string, int>}>) |
+      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() |
     And I see no other errors
 
   Scenario: Unsealed datasets whose extra keys cannot name a missing parameter are reported

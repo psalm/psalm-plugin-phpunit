@@ -21,6 +21,10 @@ Layout:
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
   for two arguments of one scalar type. Psalter fixes the null, boolean and equals suggestions
   (`Plugin` declares them with `PluginFixableIssuesInterface`), not the count ones.
+- `src/Hooks/EmptyAssertionSuggestionHandler.php` and `src/Issue/UnspecificEmptyAssertion.php`: the
+  `AfterMethodCallAnalysis` hook and plugin issue that suggest a precise assertion over `assertEmpty()` and
+  `assertNotEmpty()` when one value of the argument's type is falsy. Psalter fixes them when every analysis of the
+  call (trait, loop) gives the same replacement.
 - `src/Hooks/DatasetTypeHandler.php`: the `AfterExpressionAnalysis` hook that keeps the types of `#[TestWith]`
   and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm

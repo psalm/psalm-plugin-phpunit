@@ -23,7 +23,10 @@ Feature: Assertions
       }
       """
     When I run Psalm
-    Then I see no errors
+    Then I see these errors
+      | Type                       | Message                                        |
+      | UnspecificEmptyAssertion   | Use assertNotNull() instead of assertNotEmpty() |
+    And I see no other errors
 
   Scenario: assertNotEmpty narrows arrays and strings to non-empty types
     Given I have the following code
@@ -755,5 +758,422 @@ Feature: Assertions
         public function check(MyTestCase $testCase, ?int $value): void {
           $testCase->assertNull($value);
         }
+      }
+      """
+
+  Scenario: assertEmpty with one possible falsy value suggests a precise assertion
+    Given I have the following code
+      """
+      final class Item {}
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param ''|'a' $empty
+         * @param non-empty-string $zero
+         * @param list<int> $list
+         */
+        public function check(?Item $item, bool $flag, Item|false $found, int $int, string $empty, string $zero, array $list): void {
+          self::assertEmpty($item);
+          self::assertEmpty($flag);
+          self::assertEmpty($found);
+          self::assertEmpty($int);
+          self::assertEmpty($empty);
+          self::assertEmpty($zero);
+          self::assertEmpty($list);
+        }
+
+        public function receivers(MyTestCase|Helper $union, ?MyTestCase $nullable, ?Item $item): void {
+          $union->assertEmpty($item);
+          $nullable?->assertEmpty($item);
+        }
+      }
+
+      final class Helper {
+        public function assertEmpty(mixed $actual): void { echo 1; }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                     | Message                                        |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()      |
+      | UnspecificEmptyAssertion | Use assertFalse() instead of assertEmpty()     |
+      | UnspecificEmptyAssertion | Use assertFalse() instead of assertEmpty()     |
+      | UnspecificEmptyAssertion | Use assertSame(0, ...) instead of assertEmpty()   |
+      | UnspecificEmptyAssertion | Use assertSame('', ...) instead of assertEmpty()  |
+      | UnspecificEmptyAssertion | Use assertSame('0', ...) instead of assertEmpty() |
+      | UnspecificEmptyAssertion | Use assertCount(0, ...) instead of assertEmpty()  |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()      |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()      |
+    And I see no other errors
+
+  Scenario: assertNotEmpty with one possible falsy value suggests a precise assertion
+    Given I have the following code
+      """
+      final class Item {}
+
+      final class MyTestCase extends TestCase {
+        public function check(?Item $item, bool $flag, Item|false $found, int $int): void {
+          self::assertNotEmpty($item);
+          self::assertNotEmpty($flag);
+          self::assertNotEmpty($found);
+          self::assertNotEmpty($int);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                     | Message                                              |
+      | UnspecificEmptyAssertion | Use assertNotNull() instead of assertNotEmpty()      |
+      | UnspecificEmptyAssertion | Use assertTrue() instead of assertNotEmpty()         |
+      | UnspecificEmptyAssertion | Use assertNotFalse() instead of assertNotEmpty()     |
+      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() |
+    And I see no other errors
+
+  Scenario: values that are never empty do not prevent an assertNull suggestion
+    Given I have the following code
+      """
+      final class Item {}
+      enum Status { case Active; }
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @template T of Item|null
+         * @param T $template
+         * @param (\Closure(): void)|null $closure
+         */
+        public function check(?Item $item, ?Status $status, ?\Closure $closure, mixed $template): void {
+          self::assertEmpty($item);
+          self::assertEmpty($status);
+          self::assertEmpty($closure);
+          self::assertEmpty($template);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                     | Message                                   |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
+    And I see no other errors
+
+  Scenario: an UnspecificEmptyAssertion can be suppressed in a docblock
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        /** @psalm-suppress UnspecificEmptyAssertion */
+        public function check(?int $value, bool $flag): void {
+          self::assertNotEmpty($flag);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: an UnspecificEmptyAssertion can be suppressed in the config
+    Given the config suppresses the plugin issue "UnspecificEmptyAssertion"
+    And I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        public function check(bool $flag): void {
+          self::assertEmpty($flag);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: assertEmpty is not reported without a single precise replacement
+    Given I have the following code
+      """
+      /** @api */
+      class Open {}
+
+      /**
+       * @api
+       * @final
+       */
+      class DocblockFinal {}
+
+      final class Bag implements \Countable {
+        /** @psalm-mutation-free */
+        #[\Override]
+        public function count(): int { return 0; }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function check(string $string, float $float, mixed $mixed, ?int $int, ?string $text, ?array $array, iterable $iterable): void {
+          self::assertEmpty($string);
+          self::assertEmpty($float);
+          self::assertEmpty($mixed);
+          self::assertEmpty($int);
+          self::assertEmpty($text);
+          self::assertEmpty($array);
+          self::assertEmpty($iterable);
+        }
+
+        /**
+         * @param null $null
+         * @param array{} $nothing
+         */
+        public function alwaysFalsy(mixed $null, array $nothing): void {
+          self::assertEmpty($null);
+          self::assertEmpty($nothing);
+        }
+
+        public function objects(?Open $open, ?DocblockFinal $final, ?Bag $bag, ?\DateTimeImmutable $date, ?\Stringable $stringable): void {
+          self::assertEmpty($open);
+          self::assertEmpty($final);
+          self::assertEmpty($bag);
+          self::assertEmpty($date);
+          self::assertEmpty($stringable);
+        }
+
+        /** @param list<int> $list */
+        public function syntax(array $list, bool $flag): void {
+          self::assertEmpty($list[0]);
+          self::assertEmpty(count($list));
+          self::assertEmpty(actual: $flag);
+          self::assertEmpty(...[$flag]);
+          array_map(self::assertEmpty(...), $list);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                    | Message                                                            |
+      | NamedArgumentNotAllowed | Method NS\MyTestCase::assertEmpty called with named argument actual |
+    And I see no other errors
+
+  Scenario: assertNotEmpty keeps its narrowing where no replacement gives it
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        /**
+         * @param list<int> $list
+         * @param int<0, max> $count
+         * @param non-empty-string $text
+         * @param ''|'a' $letter
+         */
+        public function check(array $list, int $count, string $text, string $letter): void {
+          self::assertNotEmpty($list);
+          self::assertNotEmpty($count);
+          self::assertNotEmpty($text);
+          self::assertNotEmpty($letter);
+          self::narrowed($list, $count, $text, $letter);
+        }
+
+        /**
+         * @param non-empty-list<int> $list
+         * @param positive-int $count
+         * @param non-falsy-string $text
+         * @param 'a' $letter
+         */
+        private static function narrowed(array $list, int $count, string $text, string $letter): void { echo 1; }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Psalter fixes assertEmpty and assertNotEmpty
+    Given I have the following code
+      """
+      final class Item {}
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param ''|'a' $empty
+         * @param non-empty-string $zero
+         * @param list<int> $list
+         */
+        public function check(?Item $item, bool $flag, Item|false $found, int $int, string $empty, string $zero, array $list): void {
+          self::assertEmpty($item);
+          self::assertEmpty($flag, 'flag');
+          self::assertEmpty($found);
+          self::assertEmpty($int, 'int');
+          self::assertEmpty($empty);
+          $this->assertEmpty($zero);
+          static::assertEmpty(
+            // the list
+            $list,
+            'list',
+          );
+        }
+
+        public function not(?Item $item, bool $flag, Item|false $found, int $int): void {
+          self::assertNotEmpty($item);
+          self::assertNotEmpty/* flag */($flag);
+          self::assertNotEmpty($found);
+          self::assertNotEmpty($int, 'int');
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificEmptyAssertion"
+    Then the code is
+      """
+      final class Item {}
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @param ''|'a' $empty
+         * @param non-empty-string $zero
+         * @param list<int> $list
+         */
+        public function check(?Item $item, bool $flag, Item|false $found, int $int, string $empty, string $zero, array $list): void {
+          self::assertNull($item);
+          self::assertFalse($flag, 'flag');
+          self::assertFalse($found);
+          self::assertSame(0, $int, 'int');
+          self::assertSame('', $empty);
+          $this->assertSame('0', $zero);
+          static::assertCount(
+            // the list
+            0, $list,
+            'list',
+          );
+        }
+
+        public function not(?Item $item, bool $flag, Item|false $found, int $int): void {
+          self::assertNotNull($item);
+          self::assertTrue/* flag */($flag);
+          self::assertNotFalse($found);
+          self::assertNotSame(0, $int, 'int');
+        }
+      }
+      """
+
+  Scenario: Psalter only fixes a call when every analysis of it gives the same replacement
+    Given I have the following code
+      """
+      trait Agreeing {
+        public function agreeing(): void {
+          self::assertEmpty($this->agreed());
+        }
+      }
+
+      trait Disagreeing {
+        public function disagreeing(): void {
+          self::assertEmpty($this->disputed());
+        }
+      }
+
+      trait Borrowed {
+        public function borrowed(): void {
+          self::assertEmpty($this->lent());
+        }
+      }
+
+      final class FirstTest extends TestCase {
+        use Agreeing;
+        use Disagreeing;
+        use Borrowed;
+
+        /** @psalm-pure */
+        private function agreed(): bool { return false; }
+        /** @psalm-pure */
+        private function disputed(): bool { return false; }
+        /** @psalm-pure */
+        private function lent(): bool { return false; }
+      }
+
+      final class SecondTest extends TestCase {
+        use Agreeing;
+        use Disagreeing;
+
+        /** @psalm-pure */
+        private function agreed(): bool { return false; }
+        /** @psalm-pure */
+        private function disputed(): int { return 0; }
+
+        public function loop(bool $stable, bool $changing): void {
+          $value = $changing;
+          for ($i = 0; $i < 3; $i++) {
+            self::assertEmpty($stable);
+            self::assertEmpty($value);
+            $value = $i;
+          }
+        }
+
+        public function receivers(SecondTest|Helper $union, ?SecondTest $nullable, bool $flag): void {
+          $union->assertEmpty($flag);
+          $nullable?->assertEmpty($flag);
+        }
+      }
+
+      final class Helper {
+        use Borrowed;
+
+        /** @psalm-pure */
+        private function lent(): bool { return false; }
+
+        public static function assertEmpty(mixed $actual): void { echo 1; }
+      }
+      """
+    When I run Psalter with the issues "UnspecificEmptyAssertion"
+    Then the code is
+      """
+      trait Agreeing {
+        public function agreeing(): void {
+          self::assertFalse($this->agreed());
+        }
+      }
+
+      trait Disagreeing {
+        public function disagreeing(): void {
+          self::assertEmpty($this->disputed());
+        }
+      }
+
+      trait Borrowed {
+        public function borrowed(): void {
+          self::assertEmpty($this->lent());
+        }
+      }
+
+      final class FirstTest extends TestCase {
+        use Agreeing;
+        use Disagreeing;
+        use Borrowed;
+
+        /** @psalm-pure */
+        private function agreed(): bool { return false; }
+        /** @psalm-pure */
+        private function disputed(): bool { return false; }
+        /** @psalm-pure */
+        private function lent(): bool { return false; }
+      }
+
+      final class SecondTest extends TestCase {
+        use Agreeing;
+        use Disagreeing;
+
+        /** @psalm-pure */
+        private function agreed(): bool { return false; }
+        /** @psalm-pure */
+        private function disputed(): int { return 0; }
+
+        public function loop(bool $stable, bool $changing): void {
+          $value = $changing;
+          for ($i = 0; $i < 3; $i++) {
+            self::assertFalse($stable);
+            self::assertEmpty($value);
+            $value = $i;
+          }
+        }
+
+        public function receivers(SecondTest|Helper $union, ?SecondTest $nullable, bool $flag): void {
+          $union->assertEmpty($flag);
+          $nullable?->assertEmpty($flag);
+        }
+      }
+
+      final class Helper {
+        use Borrowed;
+
+        /** @psalm-pure */
+        private function lent(): bool { return false; }
+
+        public static function assertEmpty(mixed $actual): void { echo 1; }
       }
       """
