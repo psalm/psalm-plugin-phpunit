@@ -9,6 +9,7 @@ use Psalm\Internal\Analyzer\MethodAnalyzer;
 use Psalm\Internal\MethodIdentifier;
 use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
 use Psalm\PhpUnitPlugin\Dataset\TestWithDatasets;
+use Psalm\PhpUnitPlugin\PhpUnit\TestMethod;
 use Psalm\Plugin\EventHandler\BeforeStatementAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\BeforeStatementAnalysisEvent;
 use Psalm\Storage\ClassLikeStorage;
@@ -161,7 +162,7 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
         if (
             $own_id !== null
             && \strtolower((string) $own_id) === $method_id_lc
-            && self::isTestEntry($codebase, $class, $method, $own_name, $marked)
+            && TestMethod::isTest($codebase, $class, $method, $own_name, $marked)
         ) {
             return true;
         }
@@ -169,43 +170,13 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
         foreach ($class->declaring_method_ids as $name => $declaring_id) {
             if (
                 \strtolower((string) $declaring_id) === $method_id_lc
-                && self::isTestEntry($codebase, $class, $method, $name, $marked)
+                && TestMethod::isTest($codebase, $class, $method, $name, $marked)
             ) {
                 return true;
             }
         }
 
         return false;
-    }
-
-    /**
-     * @param lowercase-string $name
-     */
-    private static function isTestEntry(
-        Codebase $codebase,
-        ClassLikeStorage $class,
-        MethodStorage $method,
-        string $name,
-        bool $marked,
-    ): bool {
-        return ($marked || \str_starts_with(self::casedName($class, $method, $name), 'test'))
-            && TestCaseHandler::isPublicMethod($codebase, $class, $method, $name);
-    }
-
-    /**
-     * @param lowercase-string $name
-     *
-     * @psalm-mutation-free
-     */
-    private static function casedName(ClassLikeStorage $class, MethodStorage $method, string $name): string
-    {
-        foreach ($class->trait_alias_map_cased as $alias => $_) {
-            if (\strtolower($alias) === $name) {
-                return $alias;
-            }
-        }
-
-        return $method->cased_name ?? $name;
     }
 
     /**
