@@ -1464,6 +1464,68 @@ Feature: Datasets
     When I run Psalm
     Then I see no errors
 
+  Scenario: An object built by the provider fits a test parameter with wider type arguments
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class T {}
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return iterable<string, array{\ArrayIterator<int<0, max>, T>, list<\ArrayObject<int, T>>}>
+         * @psalm-pure
+         */
+        public static function declared(): iterable {
+          yield 'All' => [new \ArrayIterator([new T()]), [new \ArrayObject([new T()])]];
+        }
+
+        /** @psalm-pure */
+        public static function inferred(): iterable {
+          yield 'All' => [new \ArrayIterator([new T()]), [new \ArrayObject([new T()])]];
+        }
+
+        /**
+         * @param \ArrayIterator<array-key, T> $it
+         * @param array<\ArrayObject<array-key, object>> $objects
+         */
+        #[DataProvider('declared')]
+        #[DataProvider('inferred')]
+        public function testSomething(\ArrayIterator $it, array $objects): void {}
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: An object built by the provider is reported for other or narrower type arguments of a test parameter
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return list<array{\ArrayIterator<int, string>, \ArrayIterator<array-key, int>}>
+         * @psalm-pure
+         */
+        public static function provide(): array {
+          return [[new \ArrayIterator(['a']), new \ArrayIterator([1])]];
+        }
+
+        /**
+         * @param \ArrayIterator<array-key, int> $other
+         * @param \ArrayIterator<int, int> $narrower
+         */
+        #[DataProvider('provide')]
+        public function testSomething(\ArrayIterator $other, \ArrayIterator $narrower): void {}
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                      | Message                                                                                                                                                                                                                                |
+      | InvalidArgument           | Argument 1 of NS\MyTestCase::testSomething expects ArrayIterator<array-key, int>, ArrayIterator<int, string> provided by NS\MyTestCase::provide():(list<list{ArrayIterator<int, string>, ArrayIterator<array-key, int>}>)              |
+      | MixedArgumentTypeCoercion | Argument 2 of NS\MyTestCase::testSomething expects ArrayIterator<int, int>, but parent type ArrayIterator<array-key, int> provided by NS\MyTestCase::provide():(list<list{ArrayIterator<int, string>, ArrayIterator<array-key, int>}>) |
+    And I see no other errors
+
   Scenario: A variadic test parameter typed with a method template accepts the dataset values
     Given I have the following code
       """
@@ -1757,7 +1819,7 @@ Feature: Datasets
       | InvalidArgument | Argument 1 of NS\MyTestCase::testSomething expects Closure[impure](string):bool, Closure[impure](int):bool provided by NS\MyTestCase::provide():(list<list{Closure[impure](int):bool, list<string>}>) |
     And I see no other errors
 
-  Scenario: Conflicting dataset values for one method template are reported
+  Scenario: Objects built with different types fit the test parameters of one method template
     Given I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -1792,11 +1854,7 @@ Feature: Datasets
       }
       """
     When I run Psalm
-    Then I see these errors
-      | Type | Message |
-      | InvalidArgument | Argument 1 of NS\MyTestCase::testSomething expects NS\Box<int\|string>, NS\Box<int> provided by NS\MyTestCase::provide():(list<list{NS\Box<int>, NS\Box<string>}>) |
-      | InvalidArgument | Argument 2 of NS\MyTestCase::testSomething expects NS\Box<int\|string>, NS\Box<string> provided by NS\MyTestCase::provide():(list<list{NS\Box<int>, NS\Box<string>}>) |
-    And I see no other errors
+    Then I see no errors
 
   Scenario: self in a trait test and its provider means the class using the trait
     Given I have the following code

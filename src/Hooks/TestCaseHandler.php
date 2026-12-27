@@ -56,6 +56,7 @@ use Psalm\Internal\Type\TypeExpander;
 use Psalm\Issue;
 use Psalm\IssueBuffer;
 use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
+use Psalm\PhpUnitPlugin\Dataset\FreshObjects;
 use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
 use Psalm\PhpUnitPlugin\Dataset\TestWithDatasets;
 use Psalm\PhpUnitPlugin\Fix\DataProviderFix;
@@ -1098,7 +1099,7 @@ final class TestCaseHandler implements
             };
 
             /** @var Type\Atomic\TArray|Type\Atomic\TKeyedArray $dataset_type */
-            $dataset_type = self::getAtomics($provider_return_type->type_params[1])['array'];
+            $dataset_type = self::getAtomics(FreshObjects::of($provider_return_type->type_params[1]))['array'];
 
             if ($dataset_type instanceof Type\Atomic\TArray && $dataset_type->isEmptyArray()) {
                 if (($method_storage->required_param_count ?? 0) > $dependency_values) {

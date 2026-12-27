@@ -41,6 +41,8 @@ Layout (a class goes to the directory of its role, only the entry point and its 
 - `src/Dataset/TestWithDatasets.php`: what the `#[TestWith]` and `#[TestWithJson]` attributes of a test pass, without
   literal values, for `DataProviderNarrowingHandler`. It reads them from the method storage, as Psalm analyses the
   method body before its attributes.
+- `src/Dataset/FreshObjects.php`: lets the objects of a dataset fit a parameter with wider type arguments, as a
+  `new` expression does in a direct call.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
   infers for each dataset of a static provider with only a native return type (never the merged type of all
   datasets), of a provider with a `@return` type whose body provides no datasets, and of one with only a native
