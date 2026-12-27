@@ -28,6 +28,8 @@ Layout:
 - `src/Hooks/MockMethodHandler.php`: the `AfterExpressionAnalysis` hook that reports
   `->method('typo')` on mocks and stubs as `UndefinedMethod`, and the `AfterMethodCallAnalysis` hook that does the
   same for the names given to `createPartialMock()`, `onlyMethods()` and the `createConfigured*()` factories.
+  The latter also reports a `willReturn()` value that the native return type of the method rejects, which
+  `src/MockedReturnType.php` compares the way PHPUnit does.
 - `src/Hooks/IntersectionMockReturnTypeProvider.php`: the `MethodReturnTypeProviderInterface` hook that types
   `createMockForIntersectionOfInterfaces()` and `createStubForIntersectionOfInterfaces()`.
 - `src/Hooks/DocblockMetadataHandler.php`, `src/Issue/IgnoredDocblockMetadata.php` and
