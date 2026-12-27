@@ -414,16 +414,18 @@ Feature: AssertionNarrowing
       """
       final class MyTestCase extends TestCase {
         /**
+         * @param \ArrayAccess<array-key, mixed> $offsets
+         * @param \ArrayAccess<array-key, mixed>|array{k?: int} $keyed
          * @param \ArrayObject<string, int> $object
-         * @param \ArrayObject<string, int>|array{k?: int} $keyed
          * @param \ArrayObject<int, int>|list<int> $counted
          * @param \ArrayObject<int, int>|list<int> $filled
          * @param \Traversable<int, 'a'> $letters
          * @param iterable<int, int> $empty
          */
         public function testObjects(
+          \ArrayAccess $offsets,
+          \ArrayAccess|array $keyed,
           \ArrayObject $object,
-          \ArrayObject|array $keyed,
           \ArrayObject|array $counted,
           \ArrayObject|array $filled,
           \Traversable $letters,
@@ -431,7 +433,7 @@ Feature: AssertionNarrowing
           ?\Countable $countable,
           string $letter,
         ): void {
-          self::assertArrayHasKey('k', $object);
+          self::assertArrayHasKey('k', $offsets);
           self::assertCount(2, $object);
           self::assertEmpty($object);
           self::assertArrayHasKey('k', $keyed);
@@ -441,8 +443,9 @@ Feature: AssertionNarrowing
           self::assertContains($letter, $letters);
           self::assertEmpty($empty);
           self::assertEmpty($countable);
+          /** @psalm-check-type-exact $offsets = \ArrayAccess<array-key, mixed> */
           /** @psalm-check-type-exact $object = \ArrayObject<string, int> */
-          /** @psalm-check-type-exact $keyed = \ArrayObject<string, int>|array{k?: int} */
+          /** @psalm-check-type-exact $keyed = \ArrayAccess<array-key, mixed>|array{k?: int} */
           /** @psalm-check-type-exact $counted = \ArrayObject<int, int>|list<int> */
           /** @psalm-check-type-exact $filled = \ArrayObject<int, int>|list<int> */
           /** @psalm-check-type-exact $letter = string */
@@ -620,10 +623,23 @@ Feature: AssertionNarrowing
       | NamedArgumentNotAllowed | Method NS\MyTestCase::assertCount called with named argument haystack |
     And I see no other errors
 
-  Scenario: An argument that a later argument writes to keeps its type
+  Scenario: An argument that a later argument may change keeps its type
     Given I have the following code
       """
+      final class Bag {
+        /** @var list<int> */
+        public array $items = [];
+
+        public function pop(): string {
+          return (string) \array_pop($this->items);
+        }
+      }
       final class MyTestCase extends TestCase {
+        /** @var list<int> */
+        private array $queue = [];
+        /** @var list<int> */
+        private static array $shared = [];
+
         /**
          * @param list<int> $assigned
          * @param list<int> $referenced
@@ -636,6 +652,80 @@ Feature: AssertionNarrowing
           /** @psalm-check-type-exact $assigned = list<int> */
           /** @psalm-check-type-exact $number = int */
           /** @psalm-check-type-exact $referenced = list<int> */
+        }
+
+        /**
+         * @param list<int> $cleared
+         * @param list<int> $popped
+         * @param array{r: list<int>} $row
+         * @param array<string, int> $keyed
+         */
+        public function testCalls(array $cleared, array $popped, array $row, array $keyed, string $key, Bag $bag): void {
+          self::assertCount(1, $cleared, self::clear($cleared));
+          self::assertCount(1, $popped, (string) \array_pop($popped));
+          self::assertCount(1, $row['r'], (string) \array_pop($row['r']));
+          self::assertArrayHasKey($key, $keyed, self::rename($key));
+          self::assertCount(1, $bag->items, $bag->pop());
+          self::assertCount(1, $this->queue, $this->pop());
+          self::assertCount(1, self::$shared, $this->pop());
+          $items = $bag->items;
+          $queue = $this->queue;
+          $shared = self::$shared;
+          /** @psalm-check-type-exact $cleared = list<int> */
+          /** @psalm-check-type-exact $popped = list<int> */
+          /** @psalm-check-type-exact $row = array{r: list<int>} */
+          /** @psalm-check-type-exact $keyed = array<string, int> */
+          /** @psalm-check-type-exact $items = list<int> */
+          /** @psalm-check-type-exact $queue = list<int> */
+          /** @psalm-check-type-exact $shared = list<int> */
+        }
+
+        /**
+         * @param list<int> $items
+         * @param-out list<int> $items
+         */
+        private static function clear(array &$items): string {
+          $items = [];
+          return 'cleared';
+        }
+
+        private static function rename(string &$key): string {
+          $key .= 'x';
+          return $key;
+        }
+
+        private function pop(): string {
+          self::$shared = [];
+          return (string) \array_pop($this->queue);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: An argument that the calls in later arguments do not get is narrowed
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        /** @var list<'a'|'b'> */
+        private array $letters = [];
+
+        /**
+         * @param list<int> $list
+         */
+        public function testCalls(string $letter, array $list, string $name): void {
+          self::assertContains($letter, $this->all());
+          self::assertCount(2, $list, \sprintf('%s', $name));
+          /** @psalm-check-type-exact $letter = 'a'|'b' */
+          /** @psalm-check-type-exact $list = list{int, int} */
+        }
+
+        /**
+         * @return list<'a'|'b'>
+         * @psalm-mutation-free
+         */
+        private function all(): array {
+          return $this->letters;
         }
       }
       """

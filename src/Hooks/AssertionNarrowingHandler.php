@@ -6,6 +6,7 @@ use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
+use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticPropertyFetch;
 use PhpParser\Node\Expr\Variable;
@@ -120,7 +121,6 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         $second = self::operand($args[1] ?? $args[0] ?? null, $source);
         if ($first === null
             || $second === null
-            || self::isWrittenLater($args)
             || !AssertSameSuggestionHandler::onlyReachesAssert($call, $event)
         ) {
             return;
@@ -138,7 +138,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             'assertnotcontains' => self::notContains($first, $second),
             'assertgreaterthan', 'assertgreaterthanorequal', 'assertlessthan', 'assertlessthanorequal'
                 => self::bound($first, $second, $method),
-        }, $event, $source);
+        }, $args, $event, $source);
     }
 
     /**
@@ -155,13 +155,18 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
 
     /**
      * @param list<array{Expr, list<Assertion>, bool}> $assertions what to narrow, and whether null passes too
+     * @param array<Arg> $args
      */
-    private static function apply(array $assertions, AfterMethodCallAnalysisEvent $event, StatementsAnalyzer $source): void
-    {
+    private static function apply(
+        array $assertions,
+        array $args,
+        AfterMethodCallAnalysisEvent $event,
+        StatementsAnalyzer $source,
+    ): void {
         $context = $event->getContext();
         $newTypes = [];
         foreach ($assertions as [$expr, $rules, $nullPasses]) {
-            $varId = self::hasKnownOffsets($expr, $nullPasses, $source)
+            $varId = self::hasKnownOffsets($expr, $nullPasses, $source) && !self::mayChangeLater($expr, $args)
                 ? self::varId($expr, $context->self, $source)
                 : null;
             if ($varId === null) {
@@ -215,22 +220,65 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     }
 
     /**
-     * An argument that is evaluated after the operands may change them (`assertCount(2, $a, $a = 'message')`)
+     * Whether an argument evaluated after the operand may change what it reads: `assertCount(1, $a, array_pop($a))`
      *
      * @param array<Arg> $args
      */
-    private static function isWrittenLater(array $args): bool
+    private static function mayChangeLater(Expr $expr, array $args): bool
     {
-        return (new NodeFinder())->findFirst(
-            \array_slice($args, 1),
-            static fn(Node $node): bool => $node instanceof Expr\Assign
-                || $node instanceof Expr\AssignOp
-                || $node instanceof Expr\AssignRef
-                || $node instanceof Expr\PreInc
-                || $node instanceof Expr\PreDec
-                || $node instanceof Expr\PostInc
-                || $node instanceof Expr\PostDec,
+        if ($expr instanceof VirtualArrayDimFetch) {
+            return self::mayChangeLater($expr->var, $args)
+                || ($expr->dim !== null && self::mayChangeLater($expr->dim, $args));
+        }
+
+        while ($args !== [] && \array_shift($args)->value !== $expr);
+
+        $finder = new NodeFinder();
+        $readsProperty = $finder->findFirst(
+            $expr,
+            static fn(Node $node): bool => $node instanceof PropertyFetch || $node instanceof StaticPropertyFetch,
         ) !== null;
+        $variables = [];
+        foreach ($finder->findInstanceOf($expr, Variable::class) as $variable) {
+            if (\is_string($variable->name)) {
+                $variables[$variable->name] = true;
+            }
+        }
+
+        return $finder->findFirst($args, static function (Node $node) use ($expr, $readsProperty, $variables): bool {
+            if (!$node instanceof CallLike) {
+                return $node instanceof Expr\Assign
+                    || $node instanceof Expr\AssignOp
+                    || $node instanceof Expr\AssignRef
+                    || $node instanceof Expr\PreInc
+                    || $node instanceof Expr\PreDec
+                    || $node instanceof Expr\PostInc
+                    || $node instanceof Expr\PostDec;
+            }
+
+            // Any call may change a property, others only what they get: by reference, or an ArrayAccess
+            $changed = $expr instanceof ArrayDimFetch
+                && ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall)
+                ? [$node->var]
+                : [];
+            foreach ($node->getRawArgs() as $arg) {
+                if ($arg instanceof Arg) {
+                    $changed[] = $arg->value;
+                }
+            }
+
+            foreach ($changed as $root) {
+                while ($root instanceof ArrayDimFetch || $root instanceof PropertyFetch) {
+                    $root = $root->var;
+                }
+
+                if ($root instanceof Variable && \is_string($root->name) && isset($variables[$root->name])) {
+                    return true;
+                }
+            }
+
+            return $readsProperty;
+        }) !== null;
     }
 
     /**
