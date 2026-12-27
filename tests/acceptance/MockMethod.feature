@@ -644,7 +644,6 @@ Feature: Mocked method names
        */
       interface Numbers extends \Traversable {}
 
-      #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
       final class MyTestCase extends TestCase {
         /** @param non-empty-string $name */
         public function testNames(string $name): void {
@@ -674,10 +673,10 @@ Feature: Mocked method names
     When I run Psalm
     Then I see these errors
       | Type            | Message                                                 | Line |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 34   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 35   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Repo::configured() | 43   |
-      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::nope()    | 44   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::typo()       | 33   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::magic()      | 34   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Repo::configured() | 42   |
+      | UndefinedMethod | Trying to mock an undefined method NS\Numbers::nope()    | 43   |
     And I see no other errors
 
   Scenario: A willReturn() value the method can never return is reported
@@ -726,7 +725,6 @@ Feature: Mocked method names
 
       final class Unrelated {}
 
-      #[\PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations]
       final class MyTestCase extends TestCase {
         /**
          * @template T of int
@@ -808,28 +806,28 @@ Feature: Mocked method names
     When I run Psalm
     Then I see these errors
       | Type            | Message                                                                                                             | Line |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 42                                    | 56   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return null                                  | 57   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return true                                  | 58   |
-      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return null                                   | 59   |
-      | InvalidArgument | Mocked method NS\Repo::abort() has the return type never and can never return null                                  | 60   |
-      | InvalidArgument | Mocked method NS\Repo::ratio() has the return type float and can never return 1                                     | 61   |
-      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 7                                     | 62   |
-      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 8                                     | 62   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 1\|false                              | 63   |
-      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return mixed                                  | 64   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return T:fn-ns\mytestcase::testvalues as int | 65   |
-      | InvalidArgument | Mocked method NS\Repo&NS\Named::find() has the return type string and can never return 4                            | 68   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return array<never, never>                   | 71   |
-      | InvalidArgument | Mocked method NS\Money::zero() has the return type NS\Money&static and can never return NS\Unrelated                | 76   |
-      | InvalidArgument | Mocked method NS\Money::copy() has the return type NS\Money and can never return NS\Unrelated                       | 77   |
-      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 3                                     | 81   |
-      | InvalidArgument | Mocked method NS\Gaps::twin() has the return type NS\Gaps and can never return NS\Unrelated                         | 84   |
-      | InvalidArgument | Mocked method NS\Gaps::up() has the return type NS\Root and can never return NS\Unrelated                           | 85   |
-      | InvalidArgument | Mocked method NS\Gaps::yes() has the return type true and can never return false                                    | 86   |
-      | InvalidArgument | Mocked method NS\Gaps::no() has the return type false and can never return true                                     | 87   |
-      | InvalidArgument | Mocked method NS\Gaps::dnf() has the return type NS\Named&NS\Tagged\|int and can never return 'one'                 | 88   |
-      | InvalidArgument | Mocked method NS\Gaps::primitive() has the return type scalar and can never return array<never, never>              | 89   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 42                                    | 55   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return null                                  | 56   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return true                                  | 57   |
+      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return null                                   | 58   |
+      | InvalidArgument | Mocked method NS\Repo::abort() has the return type never and can never return null                                  | 59   |
+      | InvalidArgument | Mocked method NS\Repo::ratio() has the return type float and can never return 1                                     | 60   |
+      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 7                                     | 61   |
+      | InvalidArgument | Mocked method NS\Repo::FIND() has the return type string and can never return 8                                     | 61   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 1\|false                              | 62   |
+      | InvalidArgument | Mocked method NS\Repo::clear() has the return type void and can never return mixed                                  | 63   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return T:fn-ns\mytestcase::testvalues as int | 64   |
+      | InvalidArgument | Mocked method NS\Repo&NS\Named::find() has the return type string and can never return 4                            | 67   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return array<never, never>                   | 70   |
+      | InvalidArgument | Mocked method NS\Money::zero() has the return type NS\Money&static and can never return NS\Unrelated                | 75   |
+      | InvalidArgument | Mocked method NS\Money::copy() has the return type NS\Money and can never return NS\Unrelated                       | 76   |
+      | InvalidArgument | Mocked method NS\Repo::find() has the return type string and can never return 3                                     | 80   |
+      | InvalidArgument | Mocked method NS\Gaps::twin() has the return type NS\Gaps and can never return NS\Unrelated                         | 83   |
+      | InvalidArgument | Mocked method NS\Gaps::up() has the return type NS\Root and can never return NS\Unrelated                           | 84   |
+      | InvalidArgument | Mocked method NS\Gaps::yes() has the return type true and can never return false                                    | 85   |
+      | InvalidArgument | Mocked method NS\Gaps::no() has the return type false and can never return true                                     | 86   |
+      | InvalidArgument | Mocked method NS\Gaps::dnf() has the return type NS\Named&NS\Tagged\|int and can never return 'one'                 | 87   |
+      | InvalidArgument | Mocked method NS\Gaps::primitive() has the return type scalar and can never return array<never, never>              | 88   |
     And I see no other errors
 
   Scenario: A willReturn() value the method may return is not reported
