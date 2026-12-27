@@ -1,7 +1,7 @@
 Feature: Internal test code
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Test code may use the test code of another namespace
     Given I have the following code in "phpunit.xml"

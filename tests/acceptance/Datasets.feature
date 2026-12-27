@@ -1,7 +1,7 @@
 Feature: Datasets
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Invalid dataset shape is reported
     Given I have the following code

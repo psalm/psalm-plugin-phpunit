@@ -1,7 +1,7 @@
 Feature: Named datasets
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: String-keyed datasets are matched to parameters by name
     Given I have the following code
@@ -202,29 +202,6 @@ Feature: Named datasets
         #[DataProvider('generic')]
         public function testUnsealed(int $a, int $b): void {
           $this->assertNotSame($a, $b);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: Docblock data providers with string keys are matched to parameters by name
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{currency: string, cents: int}>
-         * @psalm-pure
-         */
-        public static function reordered(): iterable {
-          return [['currency' => 'EUR', 'cents' => 100]];
-        }
-
-        /**
-         * @dataProvider reordered
-         */
-        public function testDocblock(int $cents, string $currency): void {
-          $this->assertNotEmpty($currency . $cents);
         }
       }
       """
@@ -495,32 +472,6 @@ Feature: Named datasets
       | InvalidNamedArgument | Cannot use positional argument after named argument in a dataset provided by NS\MyTestCase::provide() | 16 |
       | InvalidNamedArgument | Cannot use positional argument after named argument in a dataset provided by NS\MyTestCase::generated() | 25 |
       | InvalidNamedArgument | Cannot use positional argument after named argument in a dataset provided by NS\MyTestCase::generated() | 26 |
-    And I see no other errors
-
-  Scenario: A positional dataset entry after a named one is reported for docblock providers
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @return iterable<int, array{0: int, b: string}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          return [['b' => 'x', 0 => 1]];
-        }
-
-        /**
-         * @dataProvider provide
-         */
-        public function testSomething(int $a, string $b): void {
-          $this->assertNotEmpty($a . $b);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                 | Message |
-      | InvalidNamedArgument | Cannot use positional argument after named argument in a dataset provided by NS\MyTestCase::provide() |
     And I see no other errors
 
   Scenario: A positional dataset entry after a named one is not reported when the test suppresses it
@@ -799,38 +750,6 @@ Feature: Named datasets
       | InvalidNamedArgument | Cannot use positional argument after named argument in NS\MyTestCase::testSecond: PHPUnit appends the return value of a depended-upon test to dataset NS\MyTestCase::provide():(iterable<int, array{foo: string}>) |
     And I see no other errors
 
-  Scenario: String-keyed datasets are reported when @depends passes a value
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        public function testOne(): string {
-          $this->assertTrue(true);
-          return 'bar';
-        }
-
-        /**
-         * @return iterable<int, array{foo: string}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          return [['foo' => 'foo']];
-        }
-
-        /**
-         * @dataProvider provide
-         * @depends testOne
-         */
-        public function testSecond(string $foo, string $bar): void {
-          $this->assertSame($foo, $bar);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                 | Message |
-      | InvalidNamedArgument | Cannot use positional argument after named argument in NS\MyTestCase::testSecond: PHPUnit appends the return value of a depended-upon test to dataset NS\MyTestCase::provide():(iterable<int, array{foo: string}>) |
-    And I see no other errors
-
   Scenario: String-keyed datasets are reported when a value dependency is followed by a void one
     Given I have the following code
       """
@@ -898,7 +817,7 @@ Feature: Named datasets
     When I run Psalm
     Then I see no errors
 
-  Scenario: String-keyed datasets are not reported when a void dependency precedes a value dependency on PHPUnit 11
+  Scenario: String-keyed datasets are not reported when a void dependency precedes a value dependency on PHPUnit 12.0
     Given I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -1119,38 +1038,7 @@ Feature: Named datasets
       | InvalidNamedArgument | Cannot use positional argument after named argument in NS\MyTestCase::testSecond: PHPUnit appends the return value of a depended-upon test to dataset NS\MyTestCase::provide():(iterable<int, array{foo: string}>) |
     And I see no other errors
 
-  Scenario: String-keyed datasets are not reported when a docblock provider is ignored next to #[Depends]
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes\Depends;
-
-      final class MyTestCase extends TestCase {
-        public function testOne(): string {
-          $this->assertTrue(true);
-          return 'bar';
-        }
-
-        /**
-         * @return iterable<int, array{foo: string}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          return [['foo' => 'foo']];
-        }
-
-        /**
-         * @dataProvider provide
-         */
-        #[Depends('testOne')]
-        public function testSecond(string $foo, string $bar): void {
-          $this->assertSame($foo, $bar);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: String-keyed datasets are not reported when the dependency is in another class on PHPUnit 11
+  Scenario: String-keyed datasets are not reported when the dependency is in another class on PHPUnit 12.0
     Given I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -1179,36 +1067,6 @@ Feature: Named datasets
 
         #[DataProvider('provide')]
         #[DependsExternal(OtherTestCase::class, 'testOne')]
-        public function testSecond(string $foo, string $bar): void {
-          $this->assertSame($foo, $bar);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: String-keyed datasets are not reported when the test has a size group
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        public function testOne(): string {
-          $this->assertTrue(true);
-          return 'bar';
-        }
-
-        /**
-         * @return iterable<int, array{foo: string}>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          return [['foo' => 'foo']];
-        }
-
-        /**
-         * @dataProvider provide
-         * @depends testOne
-         * @group small
-         */
         public function testSecond(string $foo, string $bar): void {
           $this->assertSame($foo, $bar);
         }

@@ -1,7 +1,7 @@
 Feature: Intersection mocks and stubs
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Intersection mocks have the type of every listed interface
     Given I have the following code
