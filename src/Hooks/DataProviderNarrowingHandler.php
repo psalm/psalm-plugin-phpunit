@@ -74,11 +74,11 @@ final class DataProviderNarrowingHandler implements BeforeStatementAnalysisInter
             return null;
         }
 
-        /** @var list<array{string, string, bool, bool}> $providers */
+        /** @var list<array{class: string, method: string, ...}> $providers */
         $providers = $metadata['providers'];
 
         $datasets = $providers === [] ? TestWithDatasets::shapes($codebase, $storage) ?? [] : \array_map(
-            static fn(array $p) => self::datasetType($codebase, $p[0] === '' ? $self : $p[0], $p[1]),
+            static fn(array $p) => self::datasetType($codebase, $p['class'] === '' ? $self : $p['class'], $p['method']),
             $providers,
         );
         $provided = self::providedTypes($codebase, $datasets, $storage->params, (bool) $metadata['depends']);

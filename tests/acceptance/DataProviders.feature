@@ -1635,6 +1635,108 @@ Feature: Data providers
     When I run Psalm
     Then I see no errors
 
+  Scenario: The signature of an implemented provider is checked for a test with a dependency or in a generic test case
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\Depends;
+
+      /** @template T */
+      abstract class GenericTestCase extends TestCase {
+        /** @return list<array{T}> */
+        abstract public function amounts(): array;
+
+        /** @param T $cents */
+        #[DataProvider('amounts')]
+        public function testAmount($cents): void {}
+      }
+
+      /** @extends GenericTestCase<int> */
+      final class MyGenericTestCase extends GenericTestCase {
+        /** @return list<array{int}> */
+        #[\Override]
+        public function amounts(): array {
+          return [[100]];
+        }
+      }
+
+      abstract class DependingTestCase extends TestCase {
+        /** @return list<array{int}> */
+        abstract public function amounts(): array;
+
+        public function testCurrency(): string {
+          return 'EUR';
+        }
+
+        #[Depends('testCurrency')]
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents, string $currency): void {}
+      }
+
+      final class MyDependingTestCase extends DependingTestCase {
+        /** @return list<array{int}> */
+        #[\Override]
+        public function amounts(): array {
+          return [[100]];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message                                                              |
+      | InvalidDataProvider | Data provider method NS\MyGenericTestCase::amounts must be static   |
+      | InvalidDataProvider | Data provider method NS\MyDependingTestCase::amounts must be static |
+    And I see no other errors
+
+  Scenario: The datasets of a trait implementing a data provider are checked for the inherited test
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<mixed>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        /** @psalm-suppress MixedArgument */
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      trait Declared {
+        /**
+         * @return list<array{string}>
+         * @psalm-pure
+         */
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      trait Inferred {
+        /** @psalm-pure */
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      final class DeclaredTestCase extends BaseTestCase {
+        use Declared;
+      }
+
+      final class InferredTestCase extends BaseTestCase {
+        use Inferred;
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                                     |
+      | InvalidArgument | Argument 1 of NS\DeclaredTestCase::testAmount expects int, string provided by NS\Declared::amounts():(list<list{string}>) |
+      | InvalidArgument | Argument 1 of NS\InferredTestCase::testAmount expects int, '100' provided by NS\Inferred::amounts():(array{0: list{'100'}}) |
+    And I see no other errors
+
   Scenario: An inherited test with another provider is not reported for one empty implementation
     Given I have the following code
       """

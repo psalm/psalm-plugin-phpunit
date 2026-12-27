@@ -47,12 +47,10 @@ use Psalm\Aliases;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
-use Psalm\Internal\Analyzer\Statements\Expression\Call\ClassTemplateParamCollector;
 use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\Internal\MethodIdentifier;
 use Psalm\Internal\Type\Comparator\TypeComparisonResult;
 use Psalm\Internal\Type\Comparator\UnionTypeComparator;
-use Psalm\Internal\Type\TemplateInferredTypeReplacer;
 use Psalm\Internal\Type\TemplateResult;
 use Psalm\Internal\Type\TypeExpander;
 use Psalm\Issue;
@@ -441,17 +439,13 @@ final class TestCaseHandler implements
             $test_specials = self::getSpecials($method, $aliases);
             $method_storage->custom_metadata[DataProviderNarrowingHandler::METADATA_KEY] = [
                 // the test's own class is resolved at analysis, where a trait method has the class that uses it
+                // and metadata cannot hold null
                 'providers' => \array_map(
-                    static fn(array $provider): array => [
-                        $provider['class'] ?? '',
-                        $provider['method'],
-                        $provider['validates_count'],
-                        $provider['skips_when_empty'],
-                    ],
+                    static fn(array $provider): array => ['class' => $provider['class'] ?? ''] + $provider,
                     $providers,
                 ),
                 'test' => isset($test_specials['test']),
-                'depends' => self::getDependencyTargets($method, $aliases, $class_storage),
+                'depends' => self::getDependencyTargets($method, $aliases, $class_storage) !== [],
             ];
         }
 
@@ -521,6 +515,7 @@ final class TestCaseHandler implements
                         $class_storage,
                         $method_name_lc,
                         $method_storage,
+                        $declaring_class_storage,
                     );
                 }
                 continue;
@@ -594,7 +589,14 @@ final class TestCaseHandler implements
                 $closure_providers,
                 $test_with,
                 \max(\count($providers), $provider_attributes),
-                self::getDependencyTargets($stmt_method, $method_aliases, $class_storage),
+                self::countDependencyValues($codebase, $stmt_method, $method_aliases, $class_storage),
+                self::appendsDependencyValue(
+                    $codebase,
+                    $class_node,
+                    $class_storage,
+                    $stmt_method,
+                    $method_aliases,
+                ),
                 $test_suppressions,
             );
         }
@@ -602,20 +604,12 @@ final class TestCaseHandler implements
 
     /**
      * @param lowercase-string $method_name_lc
-     * @param list<array{
-     *     line: int,
-     *     class: string|null,
-     *     method: string,
-     *     validates_count: bool,
-     *     skips_when_empty: bool,
-     *     location?: CodeLocation,
-     *     suppressions?: array<array-key, string>,
-     *     parent_type?: Type\Union|null,
-     * }> $providers those of an inherited test have a location, and the return type of the parent's provider
+     * @param list<array{line: int, class: string|null, method: string, validates_count: bool, skips_when_empty: bool}> $providers
      * @param list<array{line: int, position: int, statements: array<array-key, Node\Stmt>, validates_count: bool}> $closure_providers
      * @param list<array{line: int, name: string, type: Type\Union}> $test_with
-     * @param list<string> $dependencies
+     * @param int $provider_count how many providers the test has, $providers may only be some of them
      * @param array<array-key, string> $test_suppressions
+     * @param CodeLocation|null $overriding_location of the provider that overrides the one of an inherited test
      */
     private static function checkProviders(
         Codebase $codebase,
@@ -628,11 +622,11 @@ final class TestCaseHandler implements
         array $closure_providers,
         array $test_with,
         int $provider_count,
-        array $dependencies,
+        int $dependency_values,
+        bool $appends_dependency_value,
         array $test_suppressions,
+        ?CodeLocation $overriding_location = null,
     ): void {
-        $dependency_values = self::countDependencyValues($codebase, $dependencies);
-        $appends_dependency_value = self::appendsDependencyValue($codebase, $class_storage, $dependencies);
         $declaring_method_id = $class_storage->declaring_method_ids[$method_name_lc];
         $declaring_class_storage = $codebase->classlike_storage_provider->get($declaring_method_id->fq_class_name);
         assert($method_storage->location !== null);
@@ -643,7 +637,6 @@ final class TestCaseHandler implements
          *     name: string,
          *     type: Type\Union,
          *     location: CodeLocation,
-         *     suppressions: array<array-key, string>,
          *     return_type_location: CodeLocation,
          *     return_type_suppressions: array<array-key, string>,
          *     hint: string,
@@ -651,12 +644,11 @@ final class TestCaseHandler implements
          * }> $provided_types
          */
         $provided_types = [];
-        /** @var list<array{int, string, CodeLocation, array<array-key, string>}> $empty_providers */
+        /** @var list<array{int, string, CodeLocation}> $empty_providers line, name and location */
         $empty_providers = [];
         foreach ($providers as $provider) {
-            $provider_docblock_location = $provider['location']
+            $provider_docblock_location = $overriding_location
                 ?? $method_storage->location->setCommentLine($provider['line']);
-            $provider_suppressions = $provider['suppressions'] ?? $test_suppressions;
 
             if ($provider['class'] !== null) {
                 $fq_class_name = $provider['class'];
@@ -680,7 +672,7 @@ final class TestCaseHandler implements
                     'Provider method ' . $apparent_provider_method_name . ' is not defined',
                     $provider_docblock_location,
                     $apparent_provider_method_name,
-                ), $provider_suppressions);
+                ), $test_suppressions);
                 continue;
             }
 
@@ -696,7 +688,7 @@ final class TestCaseHandler implements
                     'Provider method ' . $apparent_provider_method_name . ' is not defined',
                     $provider_docblock_location,
                     $apparent_provider_method_name,
-                ), $provider_suppressions);
+                ), $test_suppressions);
                 continue;
             }
 
@@ -711,7 +703,7 @@ final class TestCaseHandler implements
                     $provider_id,
                     $apparent_provider_method_name,
                     $provider_docblock_location,
-                    $provider_suppressions,
+                    $test_suppressions,
                 );
 
                 // Providers declared elsewhere are not read
@@ -723,7 +715,7 @@ final class TestCaseHandler implements
                         $statements_source,
                         $provider_node->stmts ?? [],
                         'a dataset provided by ' . $provider_method_id . '()',
-                        $provider_suppressions,
+                        $test_suppressions,
                     );
                 }
             }
@@ -750,23 +742,16 @@ final class TestCaseHandler implements
                 $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
             }
             if (ProviderReturnTypeHandler::isEmpty($provider_types)) {
-                $empty_providers[] = [
-                    $provider['line'],
-                    $provider_method_id . '()',
-                    $provider_docblock_location,
-                    $provider_suppressions,
-                ];
+                $empty_providers[] = [$provider['line'], $provider_method_id . '()', $provider_docblock_location];
             }
 
-            // A declared type that says no more than the one of the parent's provider is checked there
-            $parent_type = $provider['parent_type'] ?? null;
+            // An inherited type is checked on the class declaring the test, and so is what is `mixed`
             if (
-                $inferred_types === null
-                && $parent_type !== null
+                $overriding_location !== null
+                && $inferred_types === null
                 && (
-                    $provider_return_type->getId() === $parent_type->getId()
+                    $provider_method_storage->inherited_return_type === true
                     || ProviderReturnTypeHandler::hasMixed($provider_return_type)
-                    && ProviderReturnTypeHandler::hasMixed($parent_type)
                 )
             ) {
                 continue;
@@ -791,7 +776,6 @@ final class TestCaseHandler implements
                         $provider['class'] ?? $class_storage->name,
                     ),
                     'location' => $provider_docblock_location,
-                    'suppressions' => $provider_suppressions,
                     'return_type_location' => $provider_return_type_location,
                     'return_type_suppressions' => $return_type_suppressions,
                     'hint' => $provider_hint,
@@ -821,14 +805,13 @@ final class TestCaseHandler implements
                 'name' => '#[DataProviderClosure]',
                 'type' => $closure_return_type,
                 'location' => $closure_location,
-                'suppressions' => $test_suppressions,
                 'return_type_location' => $closure_location,
                 'return_type_suppressions' => $test_suppressions,
                 'hint' => '',
                 'validates_count' => $closure['validates_count'],
             ];
             if ($closure_return_type->isEmptyArray()) {
-                $empty_providers[] = [$closure['line'], '#[DataProviderClosure]', $closure_location, $test_suppressions];
+                $empty_providers[] = [$closure['line'], '#[DataProviderClosure]', $closure_location];
             }
         }
 
@@ -840,11 +823,11 @@ final class TestCaseHandler implements
             && !\in_array(true, \array_column($providers, 'skips_when_empty'), true)
             && !$class_storage->abstract
         ) {
-            [, $provider_name, $location, $suppressions] = \min($empty_providers);
+            [, $provider_name, $location] = \min($empty_providers);
             IssueBuffer::accepts(new InvalidDataProvider(
                 $provider_name . ' provides no datasets for ' . $method_name,
                 $location,
-            ), $suppressions);
+            ), $test_suppressions);
         }
 
         foreach ($test_with as $dataset) {
@@ -861,7 +844,6 @@ final class TestCaseHandler implements
                 // checked as a provider of this one dataset
                 'type' => new Type\Union([Type\Atomic\TKeyedArray::make([$dataset['type']], is_list: true)]),
                 'location' => $dataset_location,
-                'suppressions' => $test_suppressions,
                 'return_type_location' => $dataset_location,
                 'return_type_suppressions' => $test_suppressions,
                 'hint' => '',
@@ -872,8 +854,7 @@ final class TestCaseHandler implements
         $params = self::expandParams(
             $codebase,
             $method_storage->params,
-            $class_storage,
-            $declaring_class_storage,
+            $class_storage->name,
             $class_storage->name . '::' . $method_name_lc,
         );
         $last_param = \array_slice($params, -1)[0] ?? null;
@@ -883,7 +864,6 @@ final class TestCaseHandler implements
             $provider_name = $provided['name'];
             $provider_return_type = $provided['type'];
             $provider_docblock_location = $provided['location'];
-            $test_suppressions = $provided['suppressions'];
             $provider_return_type_location = $provided['return_type_location'];
             $return_type_suppressions = $provided['return_type_suppressions'];
             $provider_hint = $provided['hint'];
@@ -1340,20 +1320,14 @@ final class TestCaseHandler implements
     private static function expandParams(
         Codebase $codebase,
         array $params,
-        ClassLikeStorage $class,
-        ClassLikeStorage $declaring_class,
+        string $static_class,
         string $apparent_method_name,
     ): array {
-        // A subclass knows the templates of the class of the test
-        $templates = $declaring_class === $class || $declaring_class->is_trait
-            ? null
-            : ClassTemplateParamCollector::collect($codebase, $declaring_class, $class);
         foreach ($params as $offset => $param) {
             if ($param->type !== null) {
-                $type = self::expandForMethod($codebase, $param->type, $apparent_method_name, $class->name);
-                $params[$offset] = $param->setType($templates === null
-                    ? $type
-                    : TemplateInferredTypeReplacer::replace($type, new TemplateResult([], $templates), $codebase));
+                $params[$offset] = $param->setType(
+                    self::expandForMethod($codebase, $param->type, $apparent_method_name, $static_class),
+                );
             }
         }
 
@@ -1372,6 +1346,7 @@ final class TestCaseHandler implements
         ClassLikeStorage $class_storage,
         string $test_name_lc,
         MethodStorage $test_storage,
+        ClassLikeStorage $test_class_storage,
     ): void {
         $metadata = $test_storage->custom_metadata[DataProviderNarrowingHandler::METADATA_KEY] ?? null;
         if (
@@ -1382,13 +1357,13 @@ final class TestCaseHandler implements
             return;
         }
 
-        /** @var list<array{string, string, bool, bool}> $providers */
+        /** @var list<array{line: int, class: string, method: string, validates_count: bool, skips_when_empty: bool}> $providers */
         $providers = $metadata['providers'];
-        /** @var list<string> $dependencies */
-        $dependencies = $metadata['depends'];
-        $overridden = [];
-        foreach ($providers as [$provider_class, $provider_name, $validates_count, $skips_when_empty]) {
-            if ($provider_class !== '' || \str_contains($provider_name, '::')) {
+        // The values of dependencies and the templates of the parent are not resolved here
+        $checks_datasets = !(bool) $metadata['depends'] && $test_class_storage->template_types === null;
+        foreach ($providers as $provider) {
+            $provider_name = $provider['method'];
+            if ($provider['class'] !== '' || \str_contains($provider_name, '::')) {
                 continue;
             }
 
@@ -1409,28 +1384,24 @@ final class TestCaseHandler implements
                 continue;
             }
 
-            $overridden[] = [
-                'line' => 0,
-                'class' => null,
-                'method' => $provider_name,
-                'validates_count' => $validates_count,
-                'skips_when_empty' => $skips_when_empty,
-                'location' => $provider_storage->location,
-                'suppressions' => Suppressions::of(
+            $suppressions = Suppressions::of(
+                $provider_storage->location,
+                $provider_storage->suppressed_issues
+                    + $codebase->classlike_storage_provider->get($provider_id->fq_class_name)->suppressed_issues,
+                $class_storage,
+                $statements_source,
+            );
+            if (!$checks_datasets) {
+                self::reportInvalidProviderSignature(
+                    $codebase,
+                    $provider_id,
+                    $class_storage->name . '::' . $provider_name,
                     $provider_storage->location,
-                    $provider_storage->suppressed_issues
-                        + $codebase->classlike_storage_provider->get($provider_id->fq_class_name)->suppressed_issues,
-                    $class_storage,
-                    $statements_source,
-                ),
-                'parent_type' => $codebase->getMethodReturnType(
-                    $class_storage->parent_class . '::' . $provider_name,
-                    $_,
-                ),
-            ];
-        }
+                    $suppressions,
+                );
+                continue;
+            }
 
-        if ($overridden !== []) {
             self::checkProviders(
                 $codebase,
                 $statements_source,
@@ -1438,12 +1409,14 @@ final class TestCaseHandler implements
                 $class_storage,
                 $test_name_lc,
                 $test_storage,
-                $overridden,
+                [['class' => null] + $provider],
                 [],
                 [],
                 \count($providers),
-                $dependencies,
-                [],
+                0,
+                false,
+                $suppressions,
+                $provider_storage->location,
             );
         }
     }
@@ -1917,15 +1890,17 @@ final class TestCaseHandler implements
     /**
      * PHPUnit appends the return value of every distinct depended-upon test that is not declared void or never
      * to the data provider values. Depending on a whole class passes no value.
-     *
-     * @param list<string> $targets
      */
-    private static function countDependencyValues(Codebase $codebase, array $targets): int
-    {
+    private static function countDependencyValues(
+        Codebase $codebase,
+        ClassMethod $method,
+        Aliases $aliases,
+        ClassLikeStorage $class,
+    ): int {
         $count = 0;
         $seen = [];
-        foreach ($targets as $target) {
-            if ($target !== '') {
+        foreach (self::getDependencyTargets($method, $aliases, $class) as $target) {
+            if ($target !== null) {
                 if (isset($seen[\strtolower($target)])) {
                     continue;
                 }
@@ -1945,17 +1920,19 @@ final class TestCaseHandler implements
      * Up to PHPUnit 12.5.39 and 13.4.2 only the first dependency counts: collecting stops at the first void
      * dependency and at the first one larger than this test. A test of the same class has the same size, one of
      * another class may be larger. Newer releases skip both and pass the value of any later dependency.
-     *
-     * @param list<string> $targets
      */
     private static function appendsDependencyValue(
         Codebase $codebase,
+        ClassLike $class_node,
         ClassLikeStorage $class,
-        array $targets,
+        ClassMethod $method,
+        Aliases $aliases,
     ): bool {
+        $targets = self::getDependencyTargets($method, $aliases, $class);
+
         if (!PhpUnitVersion::stopsCollectingDependencyValuesEarly()) {
             foreach ($targets as $target) {
-                if ($target !== '' && self::dependencyReturnsValue($codebase, $target) === true) {
+                if ($target !== null && self::dependencyReturnsValue($codebase, $target) === true) {
                     return true;
                 }
             }
@@ -1963,15 +1940,14 @@ final class TestCaseHandler implements
             return false;
         }
 
-        $first = $targets[0] ?? '';
-        if ($first === '' || self::dependencyReturnsValue($codebase, $first) !== true) {
+        $first = $targets[0] ?? null;
+        if ($first === null || self::dependencyReturnsValue($codebase, $first) !== true) {
             return false;
         }
 
         [$target_class, $target_method] = \explode('::', $first);
 
-        return \strtolower($target_class) === \strtolower($class->name)
-            && isset($class->methods[\strtolower($target_method)]);
+        return \strtolower($target_class) === \strtolower($class->name) && $class_node->getMethod($target_method) !== null;
     }
 
     /**
@@ -2092,7 +2068,7 @@ final class TestCaseHandler implements
     }
 
     /**
-     * @return list<string> "Class::method" per method dependency, '' when the target is not a literal
+     * @return list<string|null> "Class::method" per method dependency, null when the target is not a literal
      */
     private static function getDependencyTargets(ClassMethod $method, Aliases $aliases, ClassLikeStorage $class): array
     {
@@ -2117,7 +2093,7 @@ final class TestCaseHandler implements
 
                 $targets[] = $target_class !== null && $target_name instanceof String_
                     ? $target_class . '::' . $target_name->value
-                    : '';
+                    : null;
             }
         }
 
