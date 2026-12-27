@@ -2,17 +2,12 @@
 
 namespace Psalm\PhpUnitPlugin\Hooks;
 
-use PhpParser\Node;
 use PhpParser\Node\Arg;
-use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
-use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticPropertyFetch;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\NodeFinder;
-use Psalm\Context;
 use Psalm\Internal\Analyzer\Statements\Expression\ExpressionIdentifier;
 use Psalm\Internal\Analyzer\StatementsAnalyzer;
 use Psalm\Node\Expr\VirtualArrayDimFetch;
@@ -71,7 +66,6 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         'assertnotsame' => true,
         'assertcontains' => true,
         'assertcontainsequals' => true,
-        'assertnotcontains' => true,
         'assertgreaterthan' => true,
         'assertgreaterthanorequal' => true,
         'assertlessthan' => true,
@@ -137,10 +131,9 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             'assertnotsame' => self::notSame($first, $second),
             'assertcontains' => self::contains($first, $second),
             'assertcontainsequals' => self::notEmpty($second),
-            'assertnotcontains' => self::notContains($first, $second),
             'assertgreaterthan', 'assertgreaterthanorequal', 'assertlessthan', 'assertlessthanorequal'
                 => self::bound($first, $second, $method),
-        }, $args, $event, $source);
+        }, $event, $source);
     }
 
     /**
@@ -156,27 +149,21 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     }
 
     /**
-     * @param list<array{Expr, list<Assertion>, bool}> $assertions what to narrow, and whether null passes too
-     * @param array<Arg> $args
+     * @param list<array{Expr, Assertion, bool}> $assertions what to narrow, and whether null passes too
      */
     private static function apply(
         array $assertions,
-        array $args,
         AfterMethodCallAnalysisEvent $event,
         StatementsAnalyzer $source,
     ): void {
         $context = $event->getContext();
         $newTypes = [];
-        foreach ($assertions as [$expr, $rules, $nullPasses]) {
-            $varId = self::hasKnownOffsets($expr, $nullPasses, $source) && !self::mayChangeLater($expr, $args, $context)
+        foreach ($assertions as [$expr, $assertion, $nullPasses]) {
+            $varId = self::hasKnownOffsets($expr, $nullPasses, $source)
                 ? self::varId($expr, $context->self, $source)
                 : null;
-            if ($varId === null) {
-                continue;
-            }
-
-            foreach ($rules as $rule) {
-                $newTypes[$varId][] = [$rule];
+            if ($varId !== null) {
+                $newTypes[$varId][] = [$assertion];
             }
         }
 
@@ -222,78 +209,11 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     }
 
     /**
-     * Whether an argument evaluated after the operand may change what it reads: `assertCount(1, $a, array_pop($a))`
-     *
-     * @param array<Arg> $args
-     */
-    private static function mayChangeLater(Expr $expr, array $args, Context $context): bool
-    {
-        if ($expr instanceof VirtualArrayDimFetch) {
-            return self::mayChangeLater($expr->var, $args, $context)
-                || ($expr->dim !== null && self::mayChangeLater($expr->dim, $args, $context));
-        }
-
-        while ($args !== [] && \array_shift($args)->value !== $expr);
-
-        $finder = new NodeFinder();
-        $isShared = $finder->findFirst(
-            $expr,
-            static fn(Node $node): bool => $node instanceof PropertyFetch || $node instanceof StaticPropertyFetch,
-        ) !== null;
-        $references = $context->references_in_scope + \array_flip($context->references_in_scope)
-            + $context->references_to_external_scope;
-        $variables = [];
-        foreach ($finder->findInstanceOf($expr, Variable::class) as $variable) {
-            if (\is_string($variable->name)) {
-                $variables[$variable->name] = true;
-                $isShared = $isShared || isset($references['$' . $variable->name]);
-            }
-        }
-
-        return $finder->findFirst($args, static function (Node $node) use ($expr, $isShared, $variables): bool {
-            if (!$node instanceof CallLike) {
-                return $node instanceof Expr\Assign
-                    || $node instanceof Expr\AssignOp
-                    || $node instanceof Expr\AssignRef
-                    || $node instanceof Expr\PreInc
-                    || $node instanceof Expr\PreDec
-                    || $node instanceof Expr\PostInc
-                    || $node instanceof Expr\PostDec
-                    || ($node instanceof ArrayItem && $node->byRef);
-            }
-
-            // Any call may change a property or a reference, others only what they get: by reference, or an ArrayAccess
-            $changed = $expr instanceof ArrayDimFetch
-                && ($node instanceof Expr\MethodCall || $node instanceof Expr\NullsafeMethodCall)
-                ? [$node->var]
-                : [];
-            foreach ($node->getRawArgs() as $arg) {
-                if ($arg instanceof Arg) {
-                    $changed[] = $arg->value;
-                }
-            }
-
-            foreach ($changed as $root) {
-                while ($root instanceof ArrayDimFetch || $root instanceof PropertyFetch) {
-                    $root = $root->var;
-                }
-
-                if ($root instanceof Variable && \is_string($root->name) && isset($variables[$root->name])) {
-                    return true;
-                }
-            }
-
-            return $isShared;
-        }) !== null;
-    }
-
-    /**
-     * Psalm adds a narrowed offset to the arrays it is read from, which is wrong for a key that is one of several
-     * literals. Where null passes the assertion, the offset may be missing (it reads as null) unless a shape has it.
+     * Psalm adds a narrowed offset to the arrays it is read from. That is wrong for a key that is one of several
+     * literals, and where null passes the assertion: a missing offset reads as null.
      */
     private static function hasKnownOffsets(Expr $expr, bool $nullPasses, StatementsAnalyzer $source): bool
     {
-        $types = $source->getNodeTypeProvider();
         // The key of assertArrayHasKey() is the one asserted to exist
         $expr = $expr instanceof VirtualArrayDimFetch ? $expr->var : $expr;
         for (; $expr instanceof ArrayDimFetch || $expr instanceof PropertyFetch; $expr = $expr->var) {
@@ -301,33 +221,9 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                 continue;
             }
 
-            $key = $expr->dim === null ? null : $types->getType($expr->dim);
-            $array = $types->getType($expr->var);
-            if ($key === null || $array === null) {
+            $key = $expr->dim === null ? null : $source->getNodeTypeProvider()->getType($expr->dim);
+            if ($nullPasses || $key === null || ($key->allLiterals() && !$key->isSingleAtomic())) {
                 return false;
-            }
-
-            if (!$nullPasses) {
-                if ($key->allLiterals() && !$key->isSingleAtomic()) {
-                    return false;
-                }
-
-                continue;
-            }
-
-            $offset = match (true) {
-                !$key->isSingleAtomic() => null,
-                $key->isSingleStringLiteral() => $key->getSingleStringLiteral()->value,
-                $key->isSingleIntLiteral() => $key->getSingleIntLiteral()->value,
-                default => null,
-            };
-            foreach ($array->getAtomicTypes() as $atomic) {
-                $property = $atomic instanceof TKeyedArray && $offset !== null
-                    ? $atomic->properties[$offset] ?? null
-                    : null;
-                if ($property === null || $property->possibly_undefined) {
-                    return false;
-                }
             }
         }
 
@@ -350,7 +246,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
      *
      * @param array{Expr, Union} $key
      * @param array{Expr, Union} $array
-     * @return list<array{Expr, list<Assertion>, bool}>
+     * @return list<array{Expr, Assertion, bool}>
      */
     private static function offset(array $key, array $array, Assertion $assertion): array
     {
@@ -360,13 +256,13 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             }
         }
 
-        return $array[1]->isArray() ? [[new VirtualArrayDimFetch($array[0], $key[0]), [$assertion], false]] : [];
+        return $array[1]->isArray() ? [[new VirtualArrayDimFetch($array[0], $key[0]), $assertion, false]] : [];
     }
 
     /**
      * @param array{Expr, Union} $count
      * @param array{Expr, Union} $haystack
-     * @return list<array{Expr, list<Assertion>, bool}>
+     * @return list<array{Expr, Assertion, bool}>
      */
     private static function count(array $count, array $haystack, bool $negated): array
     {
@@ -374,10 +270,10 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
 
         return $number === null || $number < 0 || !$haystack[1]->isArray()
             ? []
-            : [[$haystack[0], [match (true) {
+            : [[$haystack[0], match (true) {
                 $number === 0 => $negated ? new NonEmptyCountable(true) : new NotNonEmptyCountable(),
                 default => $negated ? new DoesNotHaveExactCount($number) : new HasExactCount($number),
-            }], false]];
+            }, false]];
     }
 
     /**
@@ -385,7 +281,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
      * the int 0, which Psalm doesn't accept for float(0).
      *
      * @param array{Expr, Union} $actual
-     * @return list<array{Expr, list<Assertion>, bool}>
+     * @return list<array{Expr, Assertion, bool}>
      */
     private static function empty(array $actual): array
     {
@@ -400,34 +296,34 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             }
         }
 
-        return [[$actual[0], [new Empty_()], true]];
+        return [[$actual[0], new Empty_(), true]];
     }
 
     /**
      * @param array{Expr, Union} $expected
      * @param array{Expr, Union} $actual
-     * @return list<array{Expr, list<Assertion>, bool}>
+     * @return list<array{Expr, Assertion, bool}>
      */
     private static function notSame(array $expected, array $actual): array
     {
         $value = self::singleValue($expected[1]);
 
-        return $value === null ? [] : [[$actual[0], [new IsNotIdentical($value)], !$value instanceof TNull]];
+        return $value === null ? [] : [[$actual[0], new IsNotIdentical($value), !$value instanceof TNull]];
     }
 
     /**
      * @param array{Expr, Union} $haystack
-     * @return list<array{Expr, list<Assertion>, bool}>
+     * @return list<array{Expr, Assertion, bool}>
      */
     private static function notEmpty(array $haystack): array
     {
-        return $haystack[1]->isArray() ? [[$haystack[0], [new NonEmptyCountable(false)], false]] : [];
+        return $haystack[1]->isArray() ? [[$haystack[0], new NonEmptyCountable(false), false]] : [];
     }
 
     /**
      * @param array{Expr, Union} $needle
      * @param array{Expr, Union} $haystack
-     * @return list<array{Expr, list<Assertion>, bool}>
+     * @return list<array{Expr, Assertion, bool}>
      */
     private static function contains(array $needle, array $haystack): array
     {
@@ -458,30 +354,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             }
         }
 
-        return [...$assertions, [$needle[0], [new InArray($valueType)], $valueType->isNullable()]];
-    }
-
-    /**
-     * The needle is none of the values that a shape always holds
-     *
-     * @param array{Expr, Union} $needle
-     * @param array{Expr, Union} $haystack
-     * @return list<array{Expr, list<Assertion>, bool}>
-     */
-    private static function notContains(array $needle, array $haystack): array
-    {
-        $shape = $haystack[1]->isSingleAtomic() ? $haystack[1]->getSingleAtomic() : null;
-        $rules = [];
-        $nullPasses = true;
-        foreach ($shape instanceof TKeyedArray ? $shape->properties : [] as $property) {
-            $value = $property->possibly_undefined ? null : self::singleValue($property);
-            if ($value !== null) {
-                $rules[] = new IsNotIdentical($value);
-                $nullPasses = $nullPasses && !$value instanceof TNull;
-            }
-        }
-
-        return [[$needle[0], $rules, $nullPasses]];
+        return [...$assertions, [$needle[0], new InArray($valueType), $valueType->isNullable()]];
     }
 
     /**
@@ -490,23 +363,18 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
      * @param array{Expr, Union} $limit
      * @param array{Expr, Union} $actual
      * @param 'assertgreaterthan'|'assertgreaterthanorequal'|'assertlessthan'|'assertlessthanorequal' $method
-     * @return list<array{Expr, list<Assertion>, bool}>
+     * @return list<array{Expr, Assertion, bool}>
      */
     private static function bound(array $limit, array $actual, string $method): array
     {
         $bound = self::literalInt($limit[1]);
 
-        return $bound === null || !$actual[1]->isInt() ? [] : [[$actual[0], [match ($method) {
+        return $bound === null || !$actual[1]->isInt() ? [] : [[$actual[0], match ($method) {
             'assertgreaterthan' => new IsGreaterThan($bound),
             'assertgreaterthanorequal' => new IsGreaterThanOrEqualTo($bound),
             'assertlessthan' => new IsLessThan($bound),
             'assertlessthanorequal' => new IsLessThanOrEqualTo($bound),
-        }], match ($method) {
-            'assertgreaterthan' => false,
-            'assertgreaterthanorequal' => $bound === 0,
-            'assertlessthan' => $bound !== 0,
-            'assertlessthanorequal' => true,
-        }]];
+        }, $method !== 'assertgreaterthan']];
     }
 
     /**

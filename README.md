@@ -208,7 +208,7 @@ self::assertGreaterThan(0, $total); // int becomes int<1, max>
 self::assertNotSame(Status::New, $status); // Status without Status::New
 ```
 
-`assertArrayNotHasKey()`, `assertNotCount()`, `assertNotContains()`, `assertGreaterThanOrEqual()`, `assertLessThan()` and `assertLessThanOrEqual()` work the same way. `ArrayAccess`, `Countable` and `Traversable` objects keep their type.
+`assertArrayNotHasKey()`, `assertNotCount()`, `assertGreaterThanOrEqual()`, `assertLessThan()` and `assertLessThanOrEqual()` work the same way. `ArrayAccess`, `Countable` and `Traversable` objects keep their type.
 
 ## License
 

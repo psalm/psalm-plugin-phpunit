@@ -229,26 +229,6 @@ Feature: AssertionNarrowing
     When I run Psalm
     Then I see no errors
 
-  Scenario: assertNotContains excludes the values that the haystack always holds
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @param 'a'|'b'|'c' $value
-         * @param 'a'|'b' $other
-         * @param array{0: 'a', 1?: 'b'} $haystack
-         */
-        public function testNotContains(string $value, string $other, array $haystack): void {
-          self::assertNotContains($value, ['a', 'b']);
-          self::assertNotContains($other, $haystack);
-          /** @psalm-check-type-exact $value = 'c' */
-          /** @psalm-check-type-exact $other = 'b' */
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
   Scenario: A needle that may be an int in place of a float keeps its type
     Given I have the following code
       """
@@ -326,12 +306,10 @@ Feature: AssertionNarrowing
         /**
          * @param array{x: array{k?: int}} $nested
          * @param list<array{id: int}> $rows
-         * @param array{status: 'new'|'paid'} $row
          */
-        public function testNested(array $nested, array $rows, array $row, Order $order): void {
+        public function testNested(array $nested, array $rows, Order $order): void {
           self::assertArrayHasKey('k', $nested['x']);
           self::assertGreaterThan(0, $rows[0]['id']);
-          self::assertNotSame('new', $row['status']);
           self::assertArrayHasKey('k', $order->data);
           self::assertCount(1, $this->items);
           self::assertCount(1, self::$shared);
@@ -340,7 +318,6 @@ Feature: AssertionNarrowing
           $shared = self::$shared;
           /** @psalm-check-type-exact $nested = array{x: array{k: int}} */
           /** @psalm-check-type-exact $rows = list{array{id: int<1, max>}, ...<array{id: int}>} */
-          /** @psalm-check-type-exact $row = array{status: 'paid'} */
           /** @psalm-check-type-exact $data = array{k: int} */
           /** @psalm-check-type-exact $items = list{int} */
           /** @psalm-check-type-exact $shared = list{int} */
@@ -350,7 +327,7 @@ Feature: AssertionNarrowing
     When I run Psalm
     Then I see no errors
 
-  Scenario: An assertion that null passes does not define an offset that may be missing
+  Scenario: An assertion that null passes does not narrow an offset, which may be missing
     Given I have the following code
       """
       final class MyTestCase extends TestCase {
@@ -358,7 +335,6 @@ Feature: AssertionNarrowing
          * @param list<int> $less
          * @param list<int> $atLeast
          * @param list<'a'|'b'> $notSame
-         * @param list<'a'|'b'> $notContained
          * @param list<string> $contained
          * @param list<string> $empty
          * @param list<array{id: int}> $rows
@@ -371,7 +347,6 @@ Feature: AssertionNarrowing
           array $less,
           array $atLeast,
           array $notSame,
-          array $notContained,
           array $contained,
           array $empty,
           array $rows,
@@ -384,7 +359,6 @@ Feature: AssertionNarrowing
           self::assertLessThan(5, $less[1]);
           self::assertGreaterThanOrEqual(0, $atLeast[1]);
           self::assertNotSame('a', $notSame[0]);
-          self::assertNotContains($notContained[1], ['a']);
           self::assertContains($contained[1], ['a', null]);
           self::assertEmpty($empty[1]);
           self::assertLessThanOrEqual(5, $rows[0]['id']);
@@ -395,14 +369,13 @@ Feature: AssertionNarrowing
           /** @psalm-check-type-exact $less = list<int> */
           /** @psalm-check-type-exact $atLeast = list<int> */
           /** @psalm-check-type-exact $notSame = list<'a'|'b'> */
-          /** @psalm-check-type-exact $notContained = list<'a'|'b'> */
           /** @psalm-check-type-exact $contained = list<string> */
           /** @psalm-check-type-exact $empty = list<string> */
           /** @psalm-check-type-exact $rows = list<array{id: int}> */
           /** @psalm-check-type-exact $open = array{o: int, ...<string, int>} */
           /** @psalm-check-type-exact $map = array<string, 'a'|'b'> */
           /** @psalm-check-type-exact $texts = array<string, string> */
-          /** @psalm-check-type-exact $required = array{k: 'b'} */
+          /** @psalm-check-type-exact $required = array{k: 'a'|'b'} */
           if ($map[$key] === 'b') {
             echo 'b';
           }
@@ -414,25 +387,6 @@ Feature: AssertionNarrowing
       """
     When I run Psalm
     Then I see no errors
-
-  Scenario: An assertion that null passes keeps the shapes that lack the offset
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @param array{k: 'a'|'b'}|array{o: int} $shapes
-         */
-        public function testMissing(array $shapes): void {
-          self::assertNotSame('a', $shapes['k']);
-          /** @psalm-check-type-exact $shapes = array{k: 'a'|'b'}|array{o: int} */
-        }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type                         | Message                                                                        |
-      | PossiblyUndefinedArrayOffset | Possibly undefined array key $shapes['k'] on array{k: 'a'\|'b'}\|array{o: int} |
-    And I see no other errors
 
   Scenario: Assertions on ArrayAccess, Countable and Traversable objects keep their type
     Given I have the following code
@@ -651,94 +605,7 @@ Feature: AssertionNarrowing
       | NamedArgumentNotAllowed | Method NS\MyTestCase::assertCount called with named argument haystack |
     And I see no other errors
 
-  Scenario: An argument that a later argument may change keeps its type
-    Given I have the following code
-      """
-      final class Bag {
-        /** @var list<int> */
-        public array $items = [];
-
-        public function pop(): string {
-          return (string) \array_pop($this->items);
-        }
-      }
-      final class MyTestCase extends TestCase {
-        /** @var list<int> */
-        private array $queue = [];
-        /** @var list<int> */
-        private static array $shared = [];
-
-        /**
-         * @param list<int> $assigned
-         * @param list<int> $referenced
-         * @param list<int> $other
-         */
-        public function testWrites(array $assigned, int $number, array $referenced, array $other): void {
-          self::assertCount(1, $assigned, (string) \count($assigned = $other));
-          self::assertGreaterThan(5, $number, 'number ' . $number--);
-          self::assertCount(1, $referenced, (string) \count($referenced = &$other));
-          /** @psalm-check-type-exact $assigned = list<int> */
-          /** @psalm-check-type-exact $number = int */
-          /** @psalm-check-type-exact $referenced = list<int> */
-        }
-
-        /**
-         * @param list<int> $cleared
-         * @param list<int> $popped
-         * @param array{r: list<int>} $row
-         * @param array<string, int> $keyed
-         * @param list<int> $aliased
-         * @param list<int> $spread
-         */
-        public function testCalls(array $cleared, array $popped, array $row, array $keyed, string $key, Bag $bag, array $aliased, array $spread): void {
-          $alias = &$aliased;
-          self::assertCount(1, $cleared, self::clear($cleared));
-          self::assertCount(1, $popped, (string) \array_pop($popped));
-          self::assertCount(1, $row['r'], (string) \array_pop($row['r']));
-          self::assertArrayHasKey($key, $keyed, self::rename($key));
-          self::assertCount(1, $bag->items, $bag->pop());
-          self::assertCount(1, $aliased, self::clear($alias));
-          self::assertCount(1, $spread, self::clear(...[&$spread]));
-          self::assertCount(1, $this->queue, $this->pop());
-          self::assertCount(1, self::$shared, $this->pop());
-          $items = $bag->items;
-          $queue = $this->queue;
-          $shared = self::$shared;
-          /** @psalm-check-type-exact $cleared = list<int> */
-          /** @psalm-check-type-exact $popped = list<int> */
-          /** @psalm-check-type-exact $row = array{r: list<int>} */
-          /** @psalm-check-type-exact $keyed = array<string, int> */
-          /** @psalm-check-type-exact $items = list<int> */
-          /** @psalm-check-type-exact $aliased = list<int> */
-          /** @psalm-check-type-exact $spread = list<int> */
-          /** @psalm-check-type-exact $queue = list<int> */
-          /** @psalm-check-type-exact $shared = list<int> */
-        }
-
-        /**
-         * @param list<int> $items
-         * @param-out list<int> $items
-         */
-        private static function clear(array &$items): string {
-          $items = [];
-          return 'cleared';
-        }
-
-        private static function rename(string &$key): string {
-          $key .= 'x';
-          return $key;
-        }
-
-        private function pop(): string {
-          self::$shared = [];
-          return (string) \array_pop($this->queue);
-        }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
-  Scenario: An argument that the calls in later arguments do not get is narrowed
+  Scenario: An argument is narrowed next to a call in a later argument
     Given I have the following code
       """
       final class MyTestCase extends TestCase {
