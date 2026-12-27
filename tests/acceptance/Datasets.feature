@@ -2087,6 +2087,7 @@ Feature: Datasets
 
   Scenario: validateArgumentCount: false allows more values than the test takes
     Given PHPUnit identifies as version "12.4.0"
+    And PHPUnit declares the DataProvider flags
     And I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -2178,6 +2179,7 @@ Feature: Datasets
 
   Scenario: A validateArgumentCount flag that is not a literal is assumed false
     Given PHPUnit identifies as version "12.4.0"
+    And PHPUnit declares the DataProvider flags
     And I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;

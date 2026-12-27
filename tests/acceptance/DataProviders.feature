@@ -1585,6 +1585,7 @@ Feature: Data providers
 
   Scenario: An empty provider with skipWhenEmpty: true skips the test
     Given PHPUnit identifies as version "13.2.0"
+    And PHPUnit declares the DataProvider flags
     And I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -1640,6 +1641,7 @@ Feature: Data providers
 
   Scenario: The @return datasets of an empty provider are not checked
     Given PHPUnit identifies as version "13.2.0"
+    And PHPUnit declares the DataProvider flags
     And I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;
@@ -1695,6 +1697,7 @@ Feature: Data providers
 
   Scenario: A skipWhenEmpty flag that is not a literal is assumed true
     Given PHPUnit identifies as version "13.2.0"
+    And PHPUnit declares the DataProvider flags
     And I have the following code
       """
       use PHPUnit\Framework\Attributes\DataProvider;

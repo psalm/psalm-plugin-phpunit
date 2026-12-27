@@ -208,6 +208,9 @@ workaround explicitly in the report.
     newer override it;
   - `Given PHPUnit declares the DataProviderClosure attribute` adds `tools/behat/stubs/DataProviderClosure.phpstub`
     to the config, as the real attribute only exists since PHPUnit 13.1 (use it with version `13.1.0`);
+  - `Given PHPUnit declares the DataProvider flags` adds `tools/behat/stubs/DataProviderFlags.phpstub`: the
+    `validateArgumentCount` and `skipWhenEmpty` parameters of `#[DataProvider]` and `#[DataProviderExternal]`,
+    which older PHPUnit releases don't declare;
   - `When I run Psalm with dead code detection` adds `--find-dead-code`;
     `When I run Psalm on "<file>"` and `Then I see exit code N` also exist.
   - `When I run Psalter with the issues "X"` runs `vendor/bin/psalter --issues=X` in the scenario
