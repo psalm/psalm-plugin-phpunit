@@ -30,7 +30,7 @@ Plugin issues are suppressed by name: `<PluginIssue name="MissingParentCall" err
 
 ### Data providers and datasets
 
-Providers (`#[DataProvider]`, `#[DataProviderExternal]`, `#[DataProviderClosure]`) and their datasets, as well as `#[TestWith]` and `#[TestWithJson]` datasets, are checked against the test method. A provider that is not `public static` is an `InvalidDataProvider`. Named datasets are matched to parameters by name (`InvalidNamedArgument`, `TooFewArguments`). Parameters take the types of provider datasets.
+Providers (`#[DataProvider]`, `#[DataProviderExternal]`, `#[DataProviderClosure]`) and their datasets, as well as `#[TestWith]` and `#[TestWithJson]` datasets, are checked against the test method. A provider that is not `public static` is an `InvalidDataProvider`. Named datasets are matched to parameters by name (`InvalidNamedArgument`, `TooFewArguments`). Parameters take the types of provider datasets, and without a provider those of `#[TestWith]` and `#[TestWithJson]` data, without literal values.
 
 ```php
 public static function amounts(): iterable
@@ -61,6 +61,14 @@ public static function refunds(): array
 
 #[DataProvider('refunds')] // InvalidDataProvider
 public function testRefund(int $cents): void {}
+```
+
+```php
+#[TestWith([['cents' => 100]])]
+public function testPrice(array $row): void
+{
+    number_format($row['cents']); // no issue, $row is an array{cents: int}
+}
 ```
 
 A provider that a subclass implements or overrides for an inherited test is checked too.

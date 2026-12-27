@@ -745,3 +745,268 @@ Feature: Test parameter narrowing
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: Test parameters are narrowed to the types of their #[TestWith] dataset
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      enum Suit: string { case Hearts = 'h'; }
+
+      final class MyTestCase extends TestCase {
+        private const CENTS = 100;
+
+        #[TestWith([['cents' => 100]])]
+        public function testPrice(array $row): void {
+          /** @psalm-check-type-exact $row = array{cents: int} */
+          echo number_format($row['cents']);
+        }
+
+        #[TestWith([1, 1.5, 'a', true, Suit::Hearts, self::CENTS, self::class, ['a' => ['b' => false]], [[1, 'a'], [2, 'b']], [['cents' => 100], ['label' => 'EUR']]])]
+        public function testExact(mixed $int, mixed $float, mixed $string, mixed $bool, mixed $suit, mixed $cents, mixed $class, array $nested, array $pairs, array $shapes): void {
+          /**
+           * @psalm-check-type-exact $int = int
+           * @psalm-check-type-exact $float = float
+           * @psalm-check-type-exact $string = string
+           * @psalm-check-type-exact $bool = bool
+           * @psalm-check-type-exact $suit = Suit
+           * @psalm-check-type-exact $cents = int
+           * @psalm-check-type-exact $class = class-string
+           * @psalm-check-type-exact $nested = array{a: array{b: bool}}
+           * @psalm-check-type-exact $pairs = list<list{int, string}>
+           * @psalm-check-type-exact $shapes = list{array{cents: int}, array{label: string}}
+           */
+          $this->assertTrue(true);
+        }
+
+        #[TestWith([[5 => 'a', 7 => 'b'], 5, 'a'])]
+        public function testLookup(array $names, int $id, string $expected): void {
+          /** @psalm-check-type-exact $names = array<int, string> */
+          $this->assertSame($expected, $names[$id]);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Test parameters are narrowed to the union of several #[TestWith] and #[TestWithJson] datasets
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+      use PHPUnit\Framework\Attributes\TestWithJson;
+
+      final class MyTestCase extends TestCase {
+        #[TestWith([1])]
+        #[TestWith(['a'])]
+        #[TestWithJson('[true]')]
+        public function testValue(mixed $value): void {
+          /** @psalm-check-type-exact $value = bool|int|string */
+          $this->assertTrue(true);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Named #[TestWith] datasets narrow the parameters of the same names
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+      use PHPUnit\Framework\Attributes\TestWithJson;
+
+      final class MyTestCase extends TestCase {
+        #[TestWith(['name' => 'a', 'cents' => 1], 'first')]
+        #[TestWithJson('{"cents": 2, "name": "b"}')]
+        public function testPrice(mixed $cents, mixed $name): void {
+          /**
+           * @psalm-check-type-exact $cents = int
+           * @psalm-check-type-exact $name = string
+           */
+          $this->assertTrue(true);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Conditions and assertions on #[TestWith] parameters are not redundant
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class MyTestCase extends TestCase {
+        /** @param array{name?: string} $options */
+        #[TestWith(['b', true, 1, [], [1, 2], self::class, self::class, 100, ['name' => 'a'], null])]
+        #[TestWith(['a', true, 2, [], [3], self::class, self::class, 100, ['name' => 'b'], null])]
+        public function testSomething(?string $nullable, bool $flag, int|string $id, array $empty, array $list, string $same, string $class, int $cents, array $options, mixed $nothing): void {
+          /**
+           * @psalm-check-type-exact $nullable = null|string
+           * @psalm-check-type-exact $flag = bool
+           * @psalm-check-type-exact $id = int|string
+           * @psalm-check-type-exact $empty = array<array-key, mixed>
+           * @psalm-check-type-exact $list = list<int>
+           * @psalm-check-type-exact $same = class-string
+           * @psalm-check-type-exact $class = class-string
+           * @psalm-check-type-exact $cents = int
+           * @psalm-check-type-exact $options = array{name?: string}
+           * @psalm-check-type-exact $nothing = mixed
+           */
+          $this->assertTrue(true);
+          if ($nullable === null || !$flag || is_string($id) || $empty === [] || $list === []) {
+            return;
+          }
+          if ($same === self::class || class_exists($class)) {
+            echo $list[2] ?? null;
+          }
+          $this->assertSame(100, $cents);
+          echo $options['name'] ?? 'default';
+        }
+
+        #[TestWith([['a' => 1, 'b' => null], ['a', 1, null]])]
+        #[TestWith([['a' => 1], []])]
+        public function testOptional(array $row, array $items): void {
+          /**
+           * @psalm-check-type-exact $row = array{a: int, b?: mixed}
+           * @psalm-check-type-exact $items = list{0?: string, 1?: int, 2?: mixed}
+           */
+          $this->assertTrue(true);
+          if (array_key_exists('b', $row)) {
+            return;
+          }
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: #[TestWith] does not narrow next to a data provider
+    Given PHPUnit identifies as version "13.1.0"
+    And PHPUnit declares the DataProviderClosure attribute
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\DataProviderClosure;
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class MyTestCase extends TestCase {
+        private const PROVIDER = 'provide';
+
+        /**
+         * @return iterable<int, array{mixed}>
+         * @psalm-pure
+         */
+        public static function provide(): iterable {
+          yield ['a'];
+        }
+
+        #[DataProvider('provide')]
+        #[TestWith([1])]
+        public function testReadable(mixed $value): void {
+          /** @psalm-check-type-exact $value = mixed */
+          $this->assertTrue(true);
+        }
+
+        #[DataProvider(self::PROVIDER)]
+        #[TestWith([1])]
+        public function testUnreadable(mixed $value): void {
+          /** @psalm-check-type-exact $value = mixed */
+          $this->assertTrue(true);
+        }
+
+        #[DataProviderClosure(static function (): iterable { yield ['a']; })]
+        #[TestWith([1])]
+        public function testClosure(mixed $value): void {
+          /** @psalm-check-type-exact $value = mixed */
+          $this->assertTrue(true);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                       |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute |
+      | IgnoredTestWith | PHPUnit ignores #[TestWith] next to a data provider attribute |
+    And I see no other errors
+
+  Scenario: #[TestWith] does not narrow what the datasets do not prove
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\Depends;
+      use PHPUnit\Framework\Attributes\TestWith;
+      use PHPUnit\Framework\Attributes\TestWithJson;
+
+      final class MyTestCase extends TestCase {
+        public function testOne(): int {
+          return 1;
+        }
+
+        #[TestWith([1])]
+        #[TestWithJson('{')]
+        public function testUnreadable(mixed $value): void {
+          /** @psalm-check-type-exact $value = mixed */
+          $this->assertTrue(true);
+        }
+
+        #[TestWith([1, 2])]
+        #[TestWith([1])]
+        public function testMissing(mixed $first, mixed $second): void {
+          /** @psalm-check-type-exact $second = mixed */
+          $this->assertTrue(true);
+        }
+
+        #[Depends('testOne')]
+        #[TestWith(['a'])]
+        public function testDependency(mixed $value, mixed $dependency): void {
+          /** @psalm-check-type-exact $dependency = mixed */
+          $this->assertTrue(true);
+        }
+
+        #[TestWith([1, 2, 3])]
+        public function testSignature(float $float, mixed $optional = null, mixed ...$rest): void {
+          /**
+           * @psalm-check-type-exact $float = float
+           * @psalm-check-type-exact $optional = mixed
+           * @psalm-check-type-exact $rest = array<array-key, mixed>
+           */
+          $this->assertTrue(true);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                                  |
+      | TooFewArguments | Too few arguments for NS\MyTestCase::testMissing - expecting at least 2, but saw 1 provided by #[TestWith]:(list{list{1}}) |
+    And I see no other errors
+
+  Scenario: #[TestWith] narrows the parameters of trait and inherited tests
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      trait Prices {
+        #[TestWith([100])]
+        public function testTrait(mixed $cents): void {
+          /** @psalm-check-type-exact $cents = int */
+          $this->assertTrue(true);
+        }
+      }
+
+      abstract class BaseTestCase extends TestCase {
+        #[TestWith(['a'])]
+        public function testInherited(mixed $name): void {
+          /** @psalm-check-type-exact $name = string */
+          $this->assertTrue(true);
+        }
+      }
+
+      final class FirstTest extends BaseTestCase {
+        use Prices;
+      }
+
+      final class SecondTest extends BaseTestCase {
+        use Prices;
+      }
+      """
+    When I run Psalm
+    Then I see no errors
