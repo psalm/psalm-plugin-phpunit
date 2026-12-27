@@ -144,6 +144,7 @@ Assertions that a dedicated one expresses better are reported as `UnspecificNull
 self::assertSame(null, $maybe); // UnspecificNullAssertion
 self::assertSame(true, $flag); // UnspecificBooleanAssertion
 self::assertSame(3, count($items)); // UnspecificCountAssertion
+self::assertSame(count($items), $int); // no issue, count() is the expected value
 self::assertEquals(1, $int); // UnspecificEqualsAssertion
 self::assertEmpty($int); // UnspecificEmptyAssertion: assertSame(0, $int)
 self::assertNotEmpty($flag); // UnspecificEmptyAssertion: assertTrue($flag)
