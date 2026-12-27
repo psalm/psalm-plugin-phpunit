@@ -94,6 +94,36 @@ Feature: Dead code
       | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::somethingElse |
     And I see no other errors
 
+  Scenario: A method whose name starts with Test is not a test and is marked as unused
+    Given I have the following code
+      """
+      trait Imported
+      {
+        public function first(): void {}
+        public function second(): void {}
+      }
+
+      abstract class BaseTestCase extends TestCase
+      {
+        use Imported {
+          first as testFirst;
+          second as TestSecond;
+        }
+      }
+
+      final class MyTestCase extends BaseTestCase
+      {
+        public function TestNotRun(): void {}
+        public function testRun(): void {}
+      }
+      """
+    When I run Psalm with dead code detection
+    Then I see these errors
+      | Type                 | Message                                                  |
+      | PossiblyUnusedMethod | Cannot find any calls to method NS\BaseTestCase::second   |
+      | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::TestNotRun |
+    And I see no other errors
+
   Scenario: Unreferenced TestCase descendants are never marked as unused
     Given I have the following code
       """

@@ -49,6 +49,7 @@ Layout (a class goes to the directory of its role, only the entry point and its 
   return type whose inherited `@return` type contains `mixed`. `TestCaseHandler` checks the datasets against it
   only for providers of the analysed class or its traits (other storages may be analysed by another process).
   Providers of inherited tests are checked on the class overriding them.
+- `src/PhpUnit/TestMethod.php`: which methods PHPUnit runs as tests. Every hook that needs to know asks it.
 - `src/Hooks/MockMethodHandler.php`: the `AfterExpressionAnalysis` hook that reports
   `->method('typo')` on mocks and stubs as `UndefinedMethod`, and the `AfterMethodCallAnalysis` hook that does the
   same for the names given to `createPartialMock()`, `onlyMethods()` and the `createConfigured*()` factories.
