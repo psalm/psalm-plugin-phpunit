@@ -101,19 +101,22 @@ Classes, methods and functions in coverage attributes must exist.
 
 ### Assertion suggestions
 
-Assertions that a dedicated one expresses better are reported as `UnspecificNullAssertion`, `UnspecificBooleanAssertion`, `UnspecificCountAssertion` and `UnspecificEqualsAssertion`. They are errors at `errorLevel="1"` and info at higher levels.
+Assertions that a dedicated one expresses better are reported as `UnspecificNullAssertion`, `UnspecificBooleanAssertion`, `UnspecificCountAssertion`, `UnspecificEqualsAssertion` and `UnspecificEmptyAssertion`. They are errors at `errorLevel="1"` and info at higher levels.
 
 ```php
 self::assertSame(null, $maybe); // UnspecificNullAssertion
 self::assertSame(true, $flag); // UnspecificBooleanAssertion
 self::assertSame(3, count($items)); // UnspecificCountAssertion
 self::assertEquals(1, $int); // UnspecificEqualsAssertion
+self::assertEmpty($int); // UnspecificEmptyAssertion: assertSame(0, $int)
+self::assertNotEmpty($flag); // UnspecificEmptyAssertion: assertTrue($flag)
+self::assertEmpty($string); // no issue
 ```
 
-Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`, and not in traits.
+Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`. It fixes nothing in a trait for count comparisons and empty assertions, and no empty assertion on a nullsafe receiver or one that may not be a test case.
 
 ```bash
-vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion
+vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion,UnspecificEmptyAssertion
 ```
 
 ```php

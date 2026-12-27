@@ -6,6 +6,7 @@ use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
+use Psalm\PhpUnitPlugin\Issue\UnspecificEmptyAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
 use Psalm\Plugin\PluginEntryPointInterface;
@@ -37,6 +38,9 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
 
         class_exists(Hooks\AssertSameSuggestionHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\AssertSameSuggestionHandler::class);
+
+        class_exists(Hooks\EmptyAssertionSuggestionHandler::class, true);
+        $psalm->registerHooksFromClass(Hooks\EmptyAssertionSuggestionHandler::class);
 
         class_exists(Hooks\MockMethodHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\MockMethodHandler::class);
@@ -78,6 +82,7 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
             UnspecificNullAssertion::class,
             UnspecificBooleanAssertion::class,
             UnspecificCountAssertion::class,
+            UnspecificEmptyAssertion::class,
         ];
     }
 }

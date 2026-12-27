@@ -20,11 +20,14 @@ Layout:
   `AfterMethodCallAnalysis` hook and plugin issues that suggest `assertNull()`, `assertTrue()` /
   `assertFalse()` and `assertCount()` over `assertSame()`, and `assertSame()` over `assertEquals()`
   for two arguments of one scalar type. Psalter fixes them, a count comparison only in the usual argument order.
+- `src/Hooks/EmptyAssertionSuggestionHandler.php` and `src/Issue/UnspecificEmptyAssertion.php`: the hook and issue
+  that suggest a precise assertion over `assertEmpty()` and `assertNotEmpty()`.
 - `src/Fix/`: the classes that build the Psalter edits (a `FileManipulation`, or null when the code is not the plain
   case), while the hooks decide what to report. `Plugin` declares every fixable issue with
   `PluginFixableIssuesInterface`. `DataProviderFix` makes a provider `public static`, `AssertCountFix` writes
-  `assertCount()` and `ParentCallFix` adds the `parent::` call. An unfixed issue is still reported, so a fix refuses
-  whatever would need a long proof that the code keeps its meaning.
+  `assertCount()`, `EmptyAssertionFix` replaces `assertEmpty()` and `assertNotEmpty()`, and `ParentCallFix` adds the
+  `parent::` call. An unfixed issue is still reported, so a fix refuses whatever would need a long proof that the code
+  keeps its meaning.
 - `src/Hooks/DatasetTypeHandler.php`: the `AfterExpressionAnalysis` hook that keeps the types of `#[TestWith]`
   and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
