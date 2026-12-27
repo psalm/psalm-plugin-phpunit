@@ -5,11 +5,19 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
+use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\NullsafeMethodCall;
+use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticPropertyFetch;
 use PhpParser\Node\Expr\Variable;
+use Psalm\Codebase;
+use Psalm\Context;
 use Psalm\Internal\Analyzer\Statements\Expression\ExpressionIdentifier;
+use Psalm\Internal\Analyzer\Statements\ExpressionAnalyzer;
 use Psalm\Internal\Analyzer\StatementsAnalyzer;
+use Psalm\Internal\Type\Comparator\UnionTypeComparator;
+use Psalm\IssueBuffer;
 use Psalm\Node\Expr\VirtualArrayDimFetch;
 use Psalm\PhpUnitPlugin\PhpUnit\AssertCall;
 use Psalm\Plugin\EventHandler\AfterCodebasePopulatedInterface;
@@ -62,6 +70,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         'assertcount' => true,
         'assertnotcount' => true,
         'assertempty' => true,
+        'assertsame' => true,
         'assertnotsame' => true,
         'assertcontains' => true,
         'assertcontainsequals' => true,
@@ -122,6 +131,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             'assertcount' => self::count($first, $second, false),
             'assertnotcount' => self::count($first, $second, true),
             'assertempty' => self::empty($first),
+            'assertsame' => self::same($event->getCodebase(), $first[1], $second[0]),
             'assertnotsame' => self::notSame($first, $second),
             'assertcontains' => self::contains($first, $second),
             'assertcontainsequals' => self::notEmpty($second),
@@ -152,26 +162,73 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     ): void {
         $context = $event->getContext();
         $newTypes = [];
+        $properties = [];
         foreach ($assertions as [$expr, $assertion, $nullPasses]) {
             $varId = self::hasKnownOffsets($expr, $nullPasses, $source)
                 ? self::varId($expr, $context->self, $source)
                 : null;
             if ($varId !== null) {
                 $newTypes[$varId][] = [$assertion];
+                // The key assertions assert on the array
+                $expr = $expr instanceof VirtualArrayDimFetch ? $expr->var : $expr;
+                if ($expr instanceof PropertyFetch || $expr instanceof StaticPropertyFetch) {
+                    $properties[(string) self::varId($expr, $context->self, $source)] = $expr;
+                }
             }
         }
 
-        if ($newTypes === []) {
+        if ($newTypes === [] || self::reconcile($newTypes, $context, $context, $source)) {
             return;
         }
 
+        // The assertion always fails for the known type. A call may have changed the property where Psalm can't see it:
+        // narrow what a new read of the property gives. If that fails too, a docblock is wrong: keep the known type.
+        // Also keep it for a union, as the test may have excluded some of its types before.
+        $declared = clone $context;
+        foreach ($properties as $propertyId => $property) {
+            $known = $context->vars_in_scope[$propertyId] ?? null;
+            if ($known === null) {
+                return;
+            }
+
+            $declared->remove($propertyId);
+            IssueBuffer::startRecording();
+            ExpressionAnalyzer::analyze($source, clone $property, $declared);
+            IssueBuffer::clearRecordingLevel();
+            IssueBuffer::stopRecording();
+
+            $builder = ($declared->vars_in_scope[$propertyId] ?? $known)->getBuilder();
+            foreach (['null', 'false'] as $type) {
+                if (!$known->hasType($type)) {
+                    $builder->removeType($type);
+                }
+            }
+            if (!$builder->isSingleAtomic()) {
+                return;
+            }
+            $declared->vars_in_scope[$propertyId] = $builder->freeze();
+        }
+
+        self::reconcile($newTypes, $declared, $context, $source);
+    }
+
+    /**
+     * @param non-empty-array<string, non-empty-list<array{Assertion}>> $newTypes
+     * @return bool false if the assertions contradict the known types: the context stays the same then
+     */
+    private static function reconcile(
+        array $newTypes,
+        Context $known,
+        Context $context,
+        StatementsAnalyzer $source,
+    ): bool {
         $changed = [];
         // No code location: a redundant or impossible assertion is not an issue of the test
         [$types, $references] = Reconciler::reconcileKeyedTypes(
             $newTypes,
             [],
-            $context->vars_in_scope,
-            $context->references_in_scope,
+            $known->vars_in_scope,
+            $known->references_in_scope,
             $changed,
             [],
             $source,
@@ -180,9 +237,8 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         );
 
         foreach ($changed as $varId => $_) {
-            // The assertion always fails for the known type, which may only come from a docblock: keep it
             if (isset($types[$varId]) && $types[$varId]->isNever()) {
-                return;
+                return false;
             }
         }
 
@@ -200,6 +256,8 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
 
         $context->vars_in_scope = $types;
         $context->references_in_scope = $references;
+
+        return true;
     }
 
     /**
@@ -291,6 +349,37 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         }
 
         return [[$actual[0], new Empty_(), true]];
+    }
+
+    /**
+     * An actual value that isn't null has not stopped at a `?->`. Only the first object of a chain is narrowed.
+     *
+     * @return list<array{Expr, Assertion, bool}>
+     */
+    private static function same(Codebase $codebase, Union $expected, Expr $actual): array
+    {
+        $object = null;
+        $isCalled = false;
+        while ($actual instanceof PropertyFetch
+            || $actual instanceof NullsafePropertyFetch
+            || $actual instanceof MethodCall
+            || $actual instanceof NullsafeMethodCall
+            || $actual instanceof ArrayDimFetch
+        ) {
+            $isCalled = $isCalled || $actual instanceof MethodCall || $actual instanceof NullsafeMethodCall;
+            if ($actual instanceof NullsafePropertyFetch || $actual instanceof NullsafeMethodCall) {
+                $object = $actual->var;
+            }
+
+            $actual = $actual->var;
+        }
+
+        // A method may set the property its object was read from to null
+        return $object === null
+            || ($isCalled && !$object instanceof Variable)
+            || UnionTypeComparator::canExpressionTypesBeIdentical($codebase, $expected, Type::getNull())
+                ? []
+                : [[$object, new IsNotIdentical(new TNull()), false]];
     }
 
     /**
