@@ -58,6 +58,11 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
 
         class_exists(Hooks\ProviderReturnTypeHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\ProviderReturnTypeHandler::class);
+
+        if (!PluginConfig::fromXml($config)->ensureOverrideAttributeOnFixtureMethods) {
+            class_exists(Hooks\FixtureMethodOverrideHandler::class, true);
+            $psalm->registerHooksFromClass(Hooks\FixtureMethodOverrideHandler::class);
+        }
     }
 
     #[\Override]

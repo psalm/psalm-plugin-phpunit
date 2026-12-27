@@ -29,6 +29,8 @@ final class Context implements BehatContext
     private array $suppressedIssues = [];
     /** @var list<string> */
     private array $suppressedPluginIssues = [];
+    /** @var array<string, string> */
+    private array $pluginOptions = [];
     /** @var list<string> */
     private array $ignoredExceptions = [];
     /** @var list<string> */
@@ -182,6 +184,12 @@ final class Context implements BehatContext
         $this->suppressedPluginIssues[] = $issue;
     }
 
+    #[Given('the plugin option :option is :value')]
+    public function thePluginOptionIs(string $option, string $value): void
+    {
+        $this->pluginOptions[$option] = $value;
+    }
+
     #[Given('Psalm ignores the exception :class')]
     public function psalmIgnoresTheException(string $class): void
     {
@@ -275,6 +283,11 @@ final class Context implements BehatContext
             $ignoredFiles .= \sprintf(' <directory name="%s"/>', self::xml(\dirname(__DIR__, 3) . '/vendor/' . $package));
         }
 
+        $pluginOptions = '';
+        foreach ($this->pluginOptions as $option => $value) {
+            $pluginOptions .= \sprintf('<%s value="%s"/>', $option, self::xml($value));
+        }
+
         $this->writeFile('psalm.xml', <<<XML
             <?xml version="1.0"?>
             <psalm {$attributes}>
@@ -283,7 +296,7 @@ final class Context implements BehatContext
                 <ignoreFiles> {$ignoredFiles} </ignoreFiles>
               </projectFiles>
               <plugins>
-                <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
+                <pluginClass class="Psalm\PhpUnitPlugin\Plugin">{$pluginOptions}</pluginClass>
               </plugins>
               <issueHandlers>
             {$issueHandlers}  </issueHandlers>
@@ -376,6 +389,22 @@ final class Context implements BehatContext
             && \str_contains($error['message'], '/' . $file . ' is read by the plugin '),
             "The overlay was not refused as a file of the plugin: %s",
             $this->processOutput(),
+        );
+    }
+
+    #[Then('Psalm refuses the config because :message')]
+    public function psalmRefusesTheConfigBecause(string $message): void
+    {
+        $this->writeConfig();
+
+        $process = $this->process('psalm', []);
+        $exitCode = $process->run();
+        $output = $process->getOutput() . $process->getErrorOutput();
+
+        self::invariant(
+            $exitCode !== 0 && \str_contains($output, $message),
+            "The config was not refused with this message: %s",
+            $output,
         );
     }
 
