@@ -8,20 +8,13 @@ use function count;
 
 use PhpParser\Node;
 use PhpParser\Node\Expr;
-use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\Node\Expr\Yield_;
-use PhpParser\Node\Expr\YieldFrom;
 use PhpParser\Node\Name;
-use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Return_;
-use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitor;
-use PhpParser\NodeVisitorAbstract;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\AfterClass;
 use PHPUnit\Framework\Attributes\Before;
@@ -45,15 +38,12 @@ use Psalm\CodeLocation;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
 use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\Internal\MethodIdentifier;
-use Psalm\Internal\Type\Comparator\TypeComparisonResult;
-use Psalm\Internal\Type\Comparator\UnionTypeComparator;
-use Psalm\Internal\Type\TemplateResult;
-use Psalm\Internal\Type\TypeExpander;
 use Psalm\Issue;
 use Psalm\IssueBuffer;
-use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
-use Psalm\PhpUnitPlugin\Dataset\FreshObjects;
-use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
+use Psalm\PhpUnitPlugin\Dataset\DatasetChecker;
+use Psalm\PhpUnitPlugin\Dataset\PositionalAfterNamed;
+use Psalm\PhpUnitPlugin\Dataset\ProvidedDatasets;
+use Psalm\PhpUnitPlugin\Dataset\ProviderType;
 use Psalm\PhpUnitPlugin\Dataset\TestWithDatasets;
 use Psalm\PhpUnitPlugin\Fix\DataProviderFix;
 use Psalm\PhpUnitPlugin\Issue\IgnoredTestWith;
@@ -76,7 +66,6 @@ use Psalm\Storage\ClassLikeStorage;
 use Psalm\Storage\FunctionLikeParameter;
 use Psalm\Storage\MethodStorage;
 use Psalm\Type;
-use Psalm\Type\Atomic\TNull;
 
 final class TestCaseHandler implements
     AfterClassLikeVisitInterface,
@@ -634,154 +623,33 @@ final class TestCaseHandler implements
         assert($method_storage->location !== null);
         $method_name = $codebase->getCasedMethodId($class_storage->name . '::' . $method_name_lc);
 
-        /**
-         * @var list<array{
-         *     name: string,
-         *     type: Type\Union,
-         *     location: CodeLocation,
-         *     return_type_location: CodeLocation,
-         *     return_type_suppressions: array<array-key, string>,
-         *     hint: string,
-         *     validates_count: bool
-         * }> $provided_types
-         */
-        $provided_types = [];
+        /** @var list<ProvidedDatasets> $provided_datasets */
+        $provided_datasets = [];
         /** @var list<array{int, string, CodeLocation}> $empty_providers line, name and location */
         $empty_providers = [];
         foreach ($providers as $provider) {
-            $provider_docblock_location = $overriding_location
-                ?? $method_storage->location->setCommentLine($provider['line']);
-
-            if ($provider['class'] !== null) {
-                $fq_class_name = $provider['class'];
-
-                if (!$codebase->classOrInterfaceExists($fq_class_name, $provider_docblock_location)) {
-                    // Psalm reports the missing class of an attribute argument itself
-                    continue;
-                }
-                $apparent_provider_method_name = $fq_class_name . '::' . $provider['method'];
-            } else {
-                $apparent_provider_method_name = $class_storage->name . '::' . $provider['method'];
-            }
-
-            // getDeclaringMethodId() would truncate "Class::A::b" to "Class::A", so never look such a name up
-            $provider_method_id = \str_contains($provider['method'], '::')
-                ? null
-                : $codebase->getDeclaringMethodId($apparent_provider_method_name);
-
-            // methodExists() also marks the provider as used
-            if (
-                $provider_method_id === null
-                || !$codebase->methodExists(
-                    $provider_method_id,
-                    calling_method_id: (string) $declaring_method_id,
-                    code_location: $provider_docblock_location,
-                )
-            ) {
-                IssueBuffer::accepts(new Issue\UndefinedMethod(
-                    'Provider method ' . $apparent_provider_method_name . ' is not defined',
-                    $provider_docblock_location,
-                    $apparent_provider_method_name,
-                ), $test_suppressions);
-                continue;
-            }
-
-            $provider_id = MethodIdentifier::wrap($provider_method_id);
-            $provider_method_storage = $codebase->methods->getStorage($provider_id);
-            $provider_class_storage = $codebase->classlike_storage_provider->get($provider_id->fq_class_name);
-
-            // Abstract providers are checked on the concrete classes implementing them
-            if (!$provider_method_storage->abstract) {
-                self::reportInvalidProviderSignature(
-                    $codebase,
-                    $provider_id,
-                    $apparent_provider_method_name,
-                    $provider_docblock_location,
-                    $test_suppressions,
-                );
-
-                // Providers declared elsewhere are not read
-                $provider_node = $provider_id->fq_class_name === $class_storage->name
-                    ? $class_node->getMethod($provider_id->method_name)
-                    : null;
-                if ($provider_node !== null) {
-                    self::reportPositionalAfterNamed(
-                        $statements_source,
-                        $provider_node->stmts ?? [],
-                        'a dataset provided by ' . $provider_method_id . '()',
-                        $test_suppressions,
-                    );
-                }
-            }
-
-            $provider_return_type = $codebase->getMethodReturnType($provider_method_id, $_);
-
-            if (!$provider_return_type) {
-                continue;
-            }
-
-            $provider_hint = '';
-            $provider_types = [$provider_return_type];
-            // A trait method is analysed with each class using it, other methods only with their own class
-            $provider_analysed_here = $provider_class_storage->is_trait
-                ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
-                : $provider_class_storage->name === $class_storage->name;
-            $inferred_types = $provider_analysed_here
-                ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
-                : null;
-            // Of a provider with a @return type they are only kept when empty, as its datasets never exist
-            if ($inferred_types !== null) {
-                $provider_types = $inferred_types;
-            } elseif (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
-                $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
-            }
-            if (ProviderReturnTypeHandler::isEmpty($provider_types)) {
-                $empty_providers[] = [$provider['line'], $provider_method_id . '()', $provider_docblock_location];
-            }
-
-            // An inherited type is checked on the class declaring the test, and so is what is `mixed`
-            if (
-                $overriding_location !== null
-                && $inferred_types === null
-                && (
-                    $provider_method_storage->inherited_return_type === true
-                    || ProviderReturnTypeHandler::hasMixed($provider_return_type)
-                )
-            ) {
-                continue;
-            }
-
-            $provider_return_type_location = $codebase->getMethodReturnTypeLocation($provider_method_id)
-                ?? $provider_docblock_location;
-            $return_type_suppressions = Suppressions::of(
-                $provider_return_type_location,
-                $provider_method_storage->suppressed_issues + $provider_class_storage->suppressed_issues,
-                $class_storage,
+            $datasets = self::resolveProvider(
+                $codebase,
                 $statements_source,
+                $class_node,
+                $class_storage,
+                $declaring_method_id,
+                $provider,
+                $overriding_location ?? $method_storage->location->setCommentLine($provider['line']),
+                $test_suppressions,
+                is_overriding: $overriding_location !== null,
             );
-
-            foreach ($provider_types as $provider_type) {
-                $provided_types[] = [
-                    'name' => $provider_method_id . '()',
-                    'type' => self::expandForMethod(
-                        $codebase,
-                        $provider_type,
-                        $apparent_provider_method_name,
-                        $provider['class'] ?? $class_storage->name,
-                    ),
-                    'location' => $provider_docblock_location,
-                    'return_type_location' => $provider_return_type_location,
-                    'return_type_suppressions' => $return_type_suppressions,
-                    'hint' => $provider_hint,
-                    'validates_count' => $provider['validates_count'],
-                ];
+            $types = \array_map(static fn(ProvidedDatasets $provided): Type\Union => $provided->type, $datasets);
+            if (ProviderReturnTypeHandler::isEmpty($types)) {
+                $empty_providers[] = [$provider['line'], $datasets[0]->name, $datasets[0]->location];
             }
+            $provided_datasets = [...$provided_datasets, ...$datasets];
         }
 
         foreach ($closure_providers as $closure) {
             // A closure of a trait lives in another file than the one analysed
             if (!$declaring_class_storage->is_trait) {
-                self::reportPositionalAfterNamed(
+                PositionalAfterNamed::report(
                     $statements_source,
                     $closure['statements'],
                     'a dataset provided by #[DataProviderClosure]',
@@ -795,15 +663,14 @@ final class TestCaseHandler implements
             }
 
             $closure_location = $method_storage->location->setCommentLine($closure['line']);
-            $provided_types[] = [
-                'name' => '#[DataProviderClosure]',
-                'type' => $closure_return_type,
-                'location' => $closure_location,
-                'return_type_location' => $closure_location,
-                'return_type_suppressions' => $test_suppressions,
-                'hint' => '',
-                'validates_count' => $closure['validates_count'],
-            ];
+            $provided_datasets[] = new ProvidedDatasets(
+                '#[DataProviderClosure]',
+                $closure_return_type,
+                $closure_location,
+                $closure_location,
+                $test_suppressions,
+                validates_count: $closure['validates_count'],
+            );
             if ($closure_return_type->isEmptyArray()) {
                 $empty_providers[] = [$closure['line'], '#[DataProviderClosure]', $closure_location];
             }
@@ -826,484 +693,184 @@ final class TestCaseHandler implements
 
         foreach ($test_with as $dataset) {
             $dataset_location = $method_storage->location->setCommentLine($dataset['line']);
-            if (self::hasPositionalAfterNamed($dataset['type'])) {
+            if (PositionalAfterNamed::isIn($dataset['type'])) {
                 IssueBuffer::accepts(new Issue\InvalidNamedArgument(
                     'Cannot use positional argument after named argument in the dataset of ' . $dataset['name'],
                     $dataset_location,
                 ), $test_suppressions);
             }
 
-            $provided_types[] = [
-                'name' => $dataset['name'],
+            $provided_datasets[] = new ProvidedDatasets(
+                $dataset['name'],
                 // checked as a provider of this one dataset
-                'type' => new Type\Union([Type\Atomic\TKeyedArray::make([$dataset['type']], is_list: true)]),
-                'location' => $dataset_location,
-                'return_type_location' => $dataset_location,
-                'return_type_suppressions' => $test_suppressions,
-                'hint' => '',
-                'validates_count' => true,
-            ];
+                new Type\Union([Type\Atomic\TKeyedArray::make([$dataset['type']], is_list: true)]),
+                $dataset_location,
+                $dataset_location,
+                $test_suppressions,
+            );
         }
 
-        $params = self::expandParams(
+        $checker = new DatasetChecker(
             $codebase,
-            $method_storage->params,
-            $class_storage->name,
-            $class_storage->name . '::' . $method_name_lc,
+            $method_storage,
+            $method_name,
+            self::expandParams(
+                $codebase,
+                $method_storage->params,
+                $class_storage->name,
+                $class_storage->name . '::' . $method_name_lc,
+            ),
+            $dependency_values,
+            $appends_dependency_value,
+            $test_suppressions,
         );
-        $last_param = \array_slice($params, -1)[0] ?? null;
-        $is_variadic = $last_param !== null && $last_param->is_variadic;
-
-        foreach ($provided_types as $provided) {
-            $provider_name = $provided['name'];
-            $provider_return_type = $provided['type'];
-            $provider_docblock_location = $provided['location'];
-            $provider_return_type_location = $provided['return_type_location'];
-            $return_type_suppressions = $provided['return_type_suppressions'];
-            $provider_hint = $provided['hint'];
-            $provider_return_type_string = $provider_return_type->getId();
-
-            $expected_provider_return_type = new Type\Atomic\TIterable([
-                Type::getArrayKey(),
-                Type::getArray(),
-            ]);
-
-            $non_null_provider_return_types = [];
-            foreach ($provider_return_type->getAtomicTypes() as $type) {
-                // PHPUnit allows returning null from providers and treats it as an empty set
-                // resulting in the test being skipped
-                if ($type instanceof TNull) {
-                    continue;
-                }
-
-                if (!$type->isIterable($codebase)) {
-                    IssueBuffer::accepts(new Issue\InvalidReturnType(
-                        'Providers must return ' . $expected_provider_return_type->getId()
-                        . ', ' . $provider_return_type_string . ' provided',
-                        $provider_return_type_location,
-                    ), $return_type_suppressions);
-                    continue 2;
-                }
-                $non_null_provider_return_types[] = $type;
-            }
-
-            if ([] === $non_null_provider_return_types) {
-                IssueBuffer::accepts(new Issue\InvalidReturnType(
-                    'Providers must return ' . $expected_provider_return_type->getId()
-                    . ', ' . $provider_return_type_string . ' provided',
-                    $provider_return_type_location,
-                ), $return_type_suppressions);
-                continue;
-            }
-
-            // unionize iterable so that instead of array<int,string>|Traversable<object|int>
-            // we get iterable<int|object,string|int>
-            //
-            // TODO: this may get implemented in a future Psalm version, remove it then
-            $provider_return_type = self::unionizeIterables(
-                $codebase,
-                new Type\Union($non_null_provider_return_types),
-            );
-
-            // A single-argument iterable such as iterable<V> has a mixed key, and PHPUnit rejects keys
-            // that are not int|string at runtime.
-            $provider_key_type_is_compatible = $provider_return_type->type_params[0]->isMixed()
-                || $codebase->isTypeContainedByType(
-                    $provider_return_type->type_params[0],
-                    $expected_provider_return_type->type_params[0],
-                );
-
-            if (!$provider_key_type_is_compatible) {
-                // XXX: isn't array key allowed by the $expected_provider_return_type ?
-                $provider_key_type_is_uncertain
-                    = $provider_return_type->type_params[0]->hasMixed()
-                    || $provider_return_type->type_params[0]->hasArrayKey();
-
-                if ($provider_key_type_is_uncertain) {
-                    IssueBuffer::accepts(new Issue\MixedReturnStatement(
-                        'Providers must return ' . $expected_provider_return_type->getId()
-                        . ', possibly different ' . $provider_return_type_string . ' provided' . $provider_hint,
-                        $provider_return_type_location,
-                    ), $return_type_suppressions);
-                } else {
-                    IssueBuffer::accepts(new Issue\InvalidReturnType(
-                        'Providers must return ' . $expected_provider_return_type->getId()
-                        . ', ' . $provider_return_type_string . ' provided',
-                        $provider_return_type_location,
-                    ), $return_type_suppressions);
-                }
-                continue;
-            }
-
-            $provider_value_type_is_compatible = $codebase->isTypeContainedByType(
-                $provider_return_type->type_params[1],
-                $expected_provider_return_type->type_params[1],
-            );
-
-            if (!$provider_value_type_is_compatible) {
-                if ($provider_return_type->type_params[1]->hasMixed()) {
-                    IssueBuffer::accepts(new Issue\MixedReturnStatement(
-                        'Providers must return ' . $expected_provider_return_type->getId()
-                        . ', possibly different ' . $provider_return_type_string . ' provided' . $provider_hint,
-                        $provider_return_type_location,
-                    ), $return_type_suppressions);
-                } else {
-                    IssueBuffer::accepts(new Issue\InvalidReturnType(
-                        'Providers must return ' . $expected_provider_return_type->getId()
-                        . ', ' . $provider_return_type_string . ' provided',
-                        $provider_return_type_location,
-                    ), $return_type_suppressions);
-                }
-                continue;
-            }
-
-            // An empty array has no datasets to check
-            if ($provider_return_type->type_params[1]->isNever()) {
-                continue;
-            }
-
-            $checkParam
-            = static function (
-                Type\Union $potential_argument_type,
-                Type\Union $param_type,
-                bool $is_optional,
-                int $param_offset,
-                ?string $param_name = null,
-                ?TemplateResult $inferred = null,
-            ) use (
-                $codebase,
-                $method_name,
-                $provider_name,
-                $provider_return_type_string,
-                $provider_docblock_location,
-                $test_suppressions,
-                $method_storage
-            ): void {
-                $param_type = TemplateInference::resolve(
-                    $codebase,
-                    $method_storage,
-                    $param_type,
-                    $potential_argument_type,
-                    $inferred,
-                );
-                $subject = 'Argument ' . ($param_offset + 1)
-                    . ($param_name === null ? '' : ' ($' . $param_name . ')')
-                    . ' of ' . $method_name;
-                $by = ' by ' . $provider_name . ':(' . $provider_return_type_string . ')';
-                if ($is_optional) {
-                    $param_type = $param_type->setPossiblyUndefined(true);
-                }
-                $param_id = $param_type->getId();
-                $argument_id = $potential_argument_type->getId();
-
-                $comparison = new TypeComparisonResult();
-                $contained = UnionTypeComparator::isContainedBy(
-                    $codebase,
-                    $potential_argument_type,
-                    $param_type,
-                    union_comparison_result: $comparison,
-                );
-                if (!$contained && !$comparison->type_coerced) {
-                    // Like core, null and false are reported on their own, so they don't keep the rest from
-                    // being a coercion
-                    $rest_comparison = new TypeComparisonResult();
-                    UnionTypeComparator::isContainedBy(
-                        $codebase,
-                        $potential_argument_type,
-                        $param_type,
-                        true,
-                        !isset($param_type->getAtomicTypes()['true']),
-                        $rest_comparison,
-                    );
-                    if ($rest_comparison->type_coerced) {
-                        $comparison = $rest_comparison;
-                    }
-                }
-
-                if ($contained) {
-                    // ok
-                } elseif (
-                    $potential_argument_type->hasMixed()
-                    && (!$potential_argument_type->possibly_undefined || $is_optional)
-                ) {
-                    // A possibly undefined value for a required parameter is an InvalidArgument below
-                    IssueBuffer::accepts(new Issue\MixedArgument(
-                        $subject . ' cannot be ' . $argument_id . ', expecting ' . $param_id . ' provided' . $by,
-                        $provider_docblock_location,
-                    ), $test_suppressions);
-                } elseif ($comparison->type_coerced) {
-                    $message = $subject . ' expects ' . $param_id . ', but parent type ' . $argument_id
-                        . ' provided' . $by;
-                    IssueBuffer::accepts(
-                        $comparison->type_coerced_from_mixed
-                            ? new Issue\MixedArgumentTypeCoercion($message, $provider_docblock_location)
-                            : new Issue\ArgumentTypeCoercion($message, $provider_docblock_location),
-                        $test_suppressions,
-                    );
-                    // Core reports these separately from the coercion, so they must not be hidden by it
-                    if ($potential_argument_type->isNullable() && !$param_type->isNullable()) {
-                        IssueBuffer::accepts(new Issue\PossiblyNullArgument(
-                            $subject . ' cannot be null, possibly null value provided' . $by,
-                            $provider_docblock_location,
-                        ), $test_suppressions);
-                    }
-                    if (
-                        $potential_argument_type->isFalsable()
-                        && !$param_type->isFalsable()
-                        && !$param_type->hasBool()
-                        && !$param_type->hasScalar()
-                    ) {
-                        IssueBuffer::accepts(new Issue\PossiblyFalseArgument(
-                            $subject . ' cannot be false, possibly ' . $param_id . ' value expected' . $by,
-                            $provider_docblock_location,
-                        ), $test_suppressions);
-                    }
-                } elseif ($codebase->canTypeBeContainedByType($potential_argument_type, $param_type)) {
-                    IssueBuffer::accepts(new Issue\PossiblyInvalidArgument(
-                        $subject . ' expects ' . $param_id . ', ' . $argument_id . ' provided' . $by,
-                        $provider_docblock_location,
-                    ), $test_suppressions);
-                } elseif ($potential_argument_type->possibly_undefined && !$is_optional) {
-                    IssueBuffer::accepts(new Issue\InvalidArgument(
-                        $subject . ' is not optional, but possibly undefined ' . $argument_id . ' provided' . $by,
-                        $provider_docblock_location,
-                    ), $test_suppressions);
-                } else {
-                    IssueBuffer::accepts(new Issue\InvalidArgument(
-                        $subject . ' expects ' . $param_id . ', ' . $argument_id . ' provided' . $by,
-                        $provider_docblock_location,
-                    ), $test_suppressions);
-                }
-            };
-
-            // The dataset values are passed together: the templates are inferred from all of them, as in a call
-            /**
-             * @param list<array{Type\Union, Type\Union, bool, int, ?string}> $checks
-             */
-            $checkAll = static function (array $checks) use ($checkParam, $codebase, $method_storage): void {
-                $inferred = TemplateInference::infer(
-                    $codebase,
-                    $method_storage,
-                    array_map(static fn(array $check): array => [$check[1], $check[0]], $checks),
-                );
-                foreach ($checks as [$argument_type, $param_type, $is_optional, $param_offset, $param_name]) {
-                    $checkParam($argument_type, $param_type, $is_optional, $param_offset, $param_name, $inferred);
-                }
-            };
-
-            /** @var Type\Atomic\TArray|Type\Atomic\TKeyedArray $dataset_type */
-            $dataset_type = FreshObjects::of($provider_return_type->type_params[1])->getAtomicTypes()['array'];
-
-            if ($dataset_type instanceof Type\Atomic\TArray && $dataset_type->isEmptyArray()) {
-                if (($method_storage->required_param_count ?? 0) > $dependency_values) {
-                    IssueBuffer::accepts(new Issue\TooFewArguments(
-                        'Too few arguments for ' . $method_name . ' - expecting at least 1, but saw 0 provided by '
-                        . $provider_name . ':(' . $provider_return_type_string . ')',
-                        $provider_docblock_location,
-                        $method_name,
-                    ), $test_suppressions);
-                }
-                continue;
-            }
-
-            // PHPUnit counts the values of the dataset, before those of depended-upon tests are appended.
-            // A required string key without a parameter is already an InvalidNamedArgument.
-            if (
-                $provided['validates_count']
-                && !$is_variadic
-                && $dataset_type instanceof Type\Atomic\TKeyedArray
-                && $dataset_type->getMinCount() > \count($params)
-                && !self::hasStringKeys($dataset_type, required_only: true)
-                && PhpUnitVersion::reportsTooManyDatasetValues()
-            ) {
-                IssueBuffer::accepts(new Issue\TooManyArguments(
-                    'Too many arguments for ' . $method_name . ' - expecting ' . \count($params)
-                    . ' but saw ' . $dataset_type->getMinCount() . ' provided by ' . $provider_name
-                    . ':(' . $provider_return_type_string . ')',
-                    $provider_docblock_location,
-                    $method_name,
-                ), $test_suppressions);
-            }
-
-            if ($dataset_type instanceof Type\Atomic\TArray) {
-                // The dataset length is unknown, so assume the trailing params receive the return values
-                // of depended-upon tests, unless a variadic param could consume them.
-                $provider_params = \array_slice(
-                    $params,
-                    0,
-                    $is_variadic ? null : \max(0, \count($params) - $dependency_values),
-                );
-                // check that all of the required (?) params accept value type
-                $potential_argument_type = $dataset_type->type_params[1];
-                foreach ($provider_params as $param_offset => $param) {
-                    if (!$param->type) {
-                        continue;
-                    }
-                    $checkParam($potential_argument_type, $param->type, $param->is_optional, $param_offset);
-                }
-            } elseif (self::hasStringKeys($dataset_type)) {
-                $provided_by = $provider_name . ':(' . $provider_return_type_string . ')';
-                $binding = DatasetBinding::bind($dataset_type, $params, $codebase, $method_storage);
-
-                $checks = [];
-                foreach ($binding->arguments as $argument) {
-                    $checks[] = [
-                        $argument->type,
-                        $argument->param_type,
-                        $argument->is_optional,
-                        $argument->position,
-                        $argument->name,
-                    ];
-                }
-                $checkAll($checks);
-
-                foreach ($binding->unknown as $name) {
-                    IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                        'Parameter $' . $name . ' does not exist on ' . $method_name
-                        . ', provided by ' . $provided_by,
-                        $provider_docblock_location,
-                        $method_name,
-                    ), $test_suppressions);
-                }
-
-                foreach ($binding->duplicate as $name) {
-                    IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                        'Parameter $' . $name . ' has already been used in ' . $method_name
-                        . ', provided by ' . $provided_by,
-                        $provider_docblock_location,
-                        $method_name,
-                    ), $test_suppressions);
-                }
-
-                if ($appends_dependency_value && self::hasStringKeys($dataset_type, required_only: true)) {
-                    IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                        'Cannot use positional argument after named argument in ' . $method_name
-                        . ': PHPUnit appends the return value of a depended-upon test to dataset ' . $provided_by,
-                        $provider_docblock_location,
-                        $method_name,
-                    ), $test_suppressions);
-
-                    continue;
-                }
-
-                // the return values of depended-upon tests fill the first parameters the dataset leaves open
-                $missing = \array_slice($binding->missing, $dependency_values);
-                if ($missing !== []) {
-                    IssueBuffer::accepts(new Issue\TooFewArguments(
-                        'Too few arguments for ' . $method_name . ' - parameter $' . $missing[0]
-                        . ' is not provided by ' . $provided_by,
-                        $provider_docblock_location,
-                        $method_name,
-                    ), $test_suppressions);
-                }
-            } else { // TKeyedArray
-                // iterate over all params checking if corresponding value type is acceptable
-                // let's hope properties are sorted in array order
-                $potential_argument_types = \array_values($dataset_type->properties);
-
-                // An open list supplies any number of further positions. A `mixed` tail only tells the
-                // arity: nothing is known about its values, so they are not checked.
-                $list_tail = $dataset_type->is_list ? $dataset_type->fallback_params[1] ?? null : null;
-                $typed_tail = $list_tail !== null && !$list_tail->hasMixed() ? $list_tail : null;
-
-                // PHPUnit appends the return values of depended-upon tests right after the dataset, so the
-                // dataset certainly supplies only the positions that the required params need beyond them.
-                // A trailing variadic param could consume them as well.
-                $tail_checked_until = \count($params);
-                if ($dependency_values > 0 && !$is_variadic) {
-                    $tail_checked_until = ($method_storage->required_param_count ?? $tail_checked_until)
-                        - $dependency_values;
-                }
-
-                $checks = [];
-                foreach ($params as $param_offset => $param) {
-                    $potential_argument_type = $potential_argument_types[$param_offset] ?? null;
-                    if ($potential_argument_type === null && $list_tail !== null) {
-                        if ($param->is_variadic) {
-                            $potential_argument_type = $list_tail;
-                        } elseif ($typed_tail !== null && $param_offset < $tail_checked_until) {
-                            $potential_argument_type = $typed_tail;
-                        } else {
-                            continue;
-                        }
-                    }
-
-                    if ($potential_argument_type === null) {
-                        // variadics are never required
-                        // and they always come last
-                        if ($param->is_variadic) {
-                            break;
-                        }
-                        // reached default params, so it's fine, but let's continue
-                        // because MisplacedRequiredParam could be suppressed
-                        if ($param->is_optional) {
-                            continue;
-                        }
-                        // the return values of depended-upon tests follow the provider values
-                        if ($param_offset < $dataset_type->getMinCount() + $dependency_values) {
-                            continue;
-                        }
-
-                        IssueBuffer::accepts(new Issue\TooFewArguments(
-                            'Too few arguments for ' . $method_name
-                            . ' - expecting at least ' . ($param_offset + 1 - $dependency_values)
-                            . ', but saw ' . $dataset_type->getMinCount()
-                            . ' provided by ' . $provider_name
-                            . ':(' . $provider_return_type_string . ')',
-                            $provider_docblock_location,
-                            $method_name,
-                        ), $test_suppressions);
-                        break;
-                    }
-
-                    $param_type = $param->type === null ? Type::getMixed() : $param->type;
-                    if ($param->is_variadic) {
-                        $param_types = $param_type->getAtomicTypes();
-                        $variadic_param_type = new Type\Union(\array_values($param_types));
-
-                        // check remaining argument types
-                        for (; $param_offset < \count($potential_argument_types); $param_offset++) {
-                            $checks[] = [
-                                $potential_argument_types[$param_offset],
-                                $variadic_param_type,
-                                true,
-                                $param_offset,
-                                null,
-                            ];
-                        }
-                        if ($typed_tail !== null) {
-                            $checks[] = [$typed_tail, $variadic_param_type, true, $param_offset, null];
-                        }
-                        break;
-                    }
-
-                    $checks[] = [$potential_argument_type, $param_type, $param->is_optional, $param_offset, null];
-                }
-                $checkAll($checks);
-            }
+        foreach ($provided_datasets as $provided) {
+            $checker->check($provided);
         }
     }
 
     /**
-     * `self` is the class the method appears in (the class importing a trait's method), `static` the analysed one.
+     * Reports what is wrong with a provider itself, and marks it as used.
      *
-     * @internal
+     * @param array{line: int, class: string|null, method: string, validates_count: bool, skips_when_empty: bool} $provider
+     * @param array<array-key, string> $suppressions
+     * @param bool $is_overriding whether the provider overrides the one of an inherited test
+     * @return list<ProvidedDatasets> one for each type of datasets, none when they are unknown
      */
-    public static function expandForMethod(
+    private static function resolveProvider(
         Codebase $codebase,
-        Type\Union $type,
-        string $apparent_method_name,
-        string $static_class,
-    ): Type\Union {
-        $appearing_id = $codebase->getAppearingMethodId($apparent_method_name);
-        $self_class = $appearing_id === null ? $static_class : MethodIdentifier::wrap($appearing_id)->fq_class_name;
+        StatementsSource $statements_source,
+        ClassLike $class_node,
+        ClassLikeStorage $class_storage,
+        MethodIdentifier $test_id,
+        array $provider,
+        CodeLocation $location,
+        array $suppressions,
+        bool $is_overriding,
+    ): array {
+        if ($provider['class'] !== null) {
+            $fq_class_name = $provider['class'];
 
-        return TypeExpander::expandUnion(
-            $codebase,
-            $type,
-            $self_class,
-            $static_class,
-            $codebase->classlike_storage_provider->get($self_class)->parent_class,
+            if (!$codebase->classOrInterfaceExists($fq_class_name, $location)) {
+                // Psalm reports the missing class of an attribute argument itself
+                return [];
+            }
+            $apparent_provider_method_name = $fq_class_name . '::' . $provider['method'];
+        } else {
+            $apparent_provider_method_name = $class_storage->name . '::' . $provider['method'];
+        }
+
+        // getDeclaringMethodId() would truncate "Class::A::b" to "Class::A", so never look such a name up
+        $provider_method_id = \str_contains($provider['method'], '::')
+            ? null
+            : $codebase->getDeclaringMethodId($apparent_provider_method_name);
+
+        // methodExists() also marks the provider as used
+        if (
+            $provider_method_id === null
+            || !$codebase->methodExists(
+                $provider_method_id,
+                calling_method_id: (string) $test_id,
+                code_location: $location,
+            )
+        ) {
+            IssueBuffer::accepts(new Issue\UndefinedMethod(
+                'Provider method ' . $apparent_provider_method_name . ' is not defined',
+                $location,
+                $apparent_provider_method_name,
+            ), $suppressions);
+
+            return [];
+        }
+
+        $provider_id = MethodIdentifier::wrap($provider_method_id);
+        $provider_method_storage = $codebase->methods->getStorage($provider_id);
+        $provider_class_storage = $codebase->classlike_storage_provider->get($provider_id->fq_class_name);
+
+        // Abstract providers are checked on the concrete classes implementing them
+        if (!$provider_method_storage->abstract) {
+            self::reportInvalidProviderSignature(
+                $codebase,
+                $provider_id,
+                $apparent_provider_method_name,
+                $location,
+                $suppressions,
+            );
+
+            // Providers declared elsewhere are not read
+            $provider_node = $provider_id->fq_class_name === $class_storage->name
+                ? $class_node->getMethod($provider_id->method_name)
+                : null;
+            if ($provider_node !== null) {
+                PositionalAfterNamed::report(
+                    $statements_source,
+                    $provider_node->stmts ?? [],
+                    'a dataset provided by ' . $provider_method_id . '()',
+                    $suppressions,
+                );
+            }
+        }
+
+        $provider_return_type = $codebase->getMethodReturnType($provider_method_id, $_);
+
+        if (!$provider_return_type) {
+            return [];
+        }
+
+        $provider_hint = '';
+        $provider_types = [$provider_return_type];
+        // A trait method is analysed with each class using it, other methods only with their own class
+        $provider_analysed_here = $provider_class_storage->is_trait
+            ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
+            : $provider_class_storage->name === $class_storage->name;
+        $inferred_types = $provider_analysed_here
+            ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
+            : null;
+        // Of a provider with a @return type they are only kept when empty, as its datasets never exist
+        if ($inferred_types !== null) {
+            $provider_types = $inferred_types;
+        } elseif (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
+            $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
+        }
+
+        // An inherited type is checked on the class declaring the test, and so is what is `mixed`
+        if (
+            $is_overriding
+            && $inferred_types === null
+            && !$provider_return_type->isEmptyArray()
+            && (
+                $provider_method_storage->inherited_return_type === true
+                || ProviderReturnTypeHandler::hasMixed($provider_return_type)
+            )
+        ) {
+            return [];
+        }
+
+        $provider_return_type_location = $codebase->getMethodReturnTypeLocation($provider_method_id)
+            ?? $location;
+        $return_type_suppressions = Suppressions::of(
+            $provider_return_type_location,
+            $provider_method_storage->suppressed_issues + $provider_class_storage->suppressed_issues,
+            $class_storage,
+            $statements_source,
+        );
+
+        return \array_map(
+            static fn(Type\Union $type): ProvidedDatasets => new ProvidedDatasets(
+                $provider_method_id . '()',
+                ProviderType::expand(
+                    $codebase,
+                    $type,
+                    $apparent_provider_method_name,
+                    $provider['class'] ?? $class_storage->name,
+                ),
+                $location,
+                $provider_return_type_location,
+                $return_type_suppressions,
+                $provider_hint,
+                $provider['validates_count'],
+            ),
+            $provider_types,
         );
     }
 
@@ -1320,7 +887,7 @@ final class TestCaseHandler implements
         foreach ($params as $offset => $param) {
             if ($param->type !== null) {
                 $params[$offset] = $param->setType(
-                    self::expandForMethod($codebase, $param->type, $apparent_method_name, $static_class),
+                    ProviderType::expand($codebase, $param->type, $apparent_method_name, $static_class),
                 );
             }
         }
@@ -1451,174 +1018,6 @@ final class TestCaseHandler implements
             }
         }
     }
-
-    /**
-     * PHPUnit passes string dataset keys as named arguments, and PHP rejects a positional argument after them.
-     * Only literal datasets are read: Psalm's array shapes do not keep the key order.
-     *
-     * @param array<array-key, Node\Stmt> $statements the body of a provider method or closure
-     * @param array<array-key, string> $suppressed_issues
-     */
-    private static function reportPositionalAfterNamed(
-        StatementsSource $source,
-        array $statements,
-        string $provided_by,
-        array $suppressed_issues,
-    ): void {
-        $visitor = new class extends NodeVisitorAbstract {
-            public bool $generator = false;
-
-            /** @var list<Array_> */
-            public array $returned = [];
-
-            /** @var list<Array_> */
-            public array $yielded = [];
-
-            #[\Override]
-            public function enterNode(Node $node)
-            {
-                if ($node instanceof Node\FunctionLike || $node instanceof ClassLike) {
-                    return NodeVisitor::DONT_TRAVERSE_CHILDREN;
-                }
-
-                $sets = $node instanceof Return_ || $node instanceof YieldFrom ? $node->expr : null;
-                foreach ($sets instanceof Array_ ? $sets->items : [] as $item) {
-                    if (!$item->unpack && $item->value instanceof Array_) {
-                        if ($node instanceof Return_) {
-                            $this->returned[] = $item->value;
-                        } else {
-                            $this->yielded[] = $item->value;
-                        }
-                    }
-                }
-
-                if ($node instanceof YieldFrom || $node instanceof Yield_) {
-                    $this->generator = true;
-                }
-
-                if ($node instanceof Yield_ && $node->value instanceof Array_) {
-                    $this->yielded[] = $node->value;
-                }
-
-                return null;
-            }
-        };
-        (new NodeTraverser($visitor))->traverse($statements);
-
-        // PHPUnit ignores the return value of a generator
-        foreach ($visitor->generator ? $visitor->yielded : $visitor->returned as $dataset) {
-            $named = false;
-            $violated = false;
-            $seen = [];
-            $next = 0;
-            foreach ($dataset->items as $item) {
-                $key = $item->key;
-                if ($item->unpack || ($key !== null && !$key instanceof String_ && !$key instanceof Int_)) {
-                    continue 2;
-                }
-
-                // PHP casts keys like '1' to int
-                if ($key instanceof String_ && (string) (int) $key->value !== $key->value) {
-                    $named = true;
-                    continue;
-                }
-
-                $position = $key === null ? $next : (int) $key->value;
-                $next = \max($next, $position + 1);
-
-                // An array keeps the place of a key's first insertion, so overwriting a positional key is harmless
-                if ($named && !isset($seen[$position])) {
-                    $violated = true;
-                }
-
-                $seen[$position] = true;
-            }
-
-            if ($violated) {
-                IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                    'Cannot use positional argument after named argument in ' . $provided_by,
-                    new CodeLocation($source, $dataset),
-                ), $suppressed_issues);
-            }
-        }
-    }
-
-    /**
-     * The shape of a literal keeps the order of its keys, one declared in a docblock may not.
-     *
-     * @psalm-mutation-free
-     */
-    private static function hasPositionalAfterNamed(Type\Union $dataset): bool
-    {
-        $shape = $dataset->isSingleAtomic() ? $dataset->getSingleAtomic() : null;
-        if (!$shape instanceof Type\Atomic\TKeyedArray || $shape->from_docblock) {
-            return false;
-        }
-
-        $named = false;
-        foreach ($shape->properties as $key => $value) {
-            if ($value->possibly_undefined) {
-                continue;
-            }
-            if (\is_string($key)) {
-                $named = true;
-            } elseif ($named) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /** @psalm-pure */
-    public static function hasStringKeys(Type\Atomic\TKeyedArray $dataset_type, bool $required_only = false): bool
-    {
-        foreach ($dataset_type->properties as $key => $type) {
-            if (\is_string($key) && !($required_only && $type->possibly_undefined)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    public static function unionizeIterables(Codebase $codebase, Type\Union $iterables): Type\Atomic\TIterable
-    {
-        /** @var Type\Union[] $key_types */
-        $key_types = [];
-
-        /** @var Type\Union[] $value_types */
-        $value_types = [];
-
-        foreach ($iterables->getAtomicTypes() as $type) {
-            if (!$type->isIterable($codebase)) {
-                throw new \RuntimeException('should be iterable');
-            }
-
-            if ($type instanceof Type\Atomic\TArray) {
-                $key_types[] = $type->type_params[0] ?? Type::getMixed();
-                $value_types[] = $type->type_params[1] ?? Type::getMixed();
-            } elseif ($type instanceof Type\Atomic\TKeyedArray) {
-                $key_types[] = $type->getGenericKeyType();
-                $value_types[] = $type->getGenericValueType();
-            } elseif ($type instanceof Type\Atomic\TNamedObject || $type instanceof Type\Atomic\TIterable) {
-                [$key_types[], $value_types[]] = $codebase->getKeyValueParamsForTraversableObject($type);
-            } else {
-                throw new \RuntimeException('unexpected type');
-            }
-        }
-
-        /** @psalm-external-mutation-free */
-        $combine = static function (?Type\Union $a, Type\Union $b) use ($codebase): Type\Union {
-            return $a ? Type::combineUnionTypes($a, $b, $codebase) : $b;
-        };
-
-        return new Type\Atomic\TIterable([
-            array_reduce($key_types, $combine),
-            array_reduce($value_types, $combine),
-        ]);
-    }
-
 
     /** @return array<lowercase-string, true> */
     private static function getBeforeMethods(ClassLikeStorage $storage, ClassLike $stmt, Aliases $aliases): array
