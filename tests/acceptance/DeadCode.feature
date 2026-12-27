@@ -1,7 +1,7 @@
 Feature: Dead code
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: Referenced providers are not marked as unused
     Given I have the following code
@@ -63,13 +63,6 @@ Feature: Dead code
       final class MyTestCase extends TestCase
       {
         public function testSomething(int $int): void {
-          $this->assertSame(1, $int);
-        }
-
-        /**
-         * @test
-         */
-        public function somethingElse(int $int): void {
           $this->assertSame(1, $int);
         }
 
@@ -307,27 +300,6 @@ Feature: Dead code
     When I run Psalm with dead code detection
     Then I see no errors
 
-  Scenario: Providers referenced in shorthand docblocks are not marked as unused
-    Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @return iterable<string, array<int,int>>
-         * @psalm-pure
-         */
-        public static function provide(): iterable {
-          yield "dataset name" => [1];
-        }
-        /**
-         * @dataProvider provide
-         * @psalm-capabilities read-props
-         */
-        public function testSomething(int $_p): void {}
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see no errors
-
   Scenario: Methods with a hook attribute are used by PHPUnit
     Given I have the following code
       """
@@ -377,63 +349,8 @@ Feature: Dead code
     When I run Psalm with dead code detection
     Then I see no errors
 
-  Scenario: Methods with a hook docblock tag are used by PHPUnit 11
+  Scenario: A method with a hook docblock tag is unused
     Given I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @beforeClass
-         */
-        public static function prepareClass(): void {
-          self::assertTrue(true);
-        }
-
-        /**
-         * @afterClass
-         */
-        public static function cleanUpClass(): void {
-          self::assertTrue(true);
-        }
-
-        /**
-         * @before
-         */
-        public function prepare(): void {
-          $this->assertTrue(true);
-        }
-
-        /**
-         * @after
-         */
-        protected function cleanUp(): void {
-          $this->assertTrue(true);
-        }
-
-        /**
-         * @preCondition
-         */
-        public function checkBefore(): void {
-          $this->assertTrue(true);
-        }
-
-        /**
-         * @postCondition
-         */
-        public function checkAfter(): void {
-          $this->assertTrue(true);
-        }
-
-        public function testSomething(): void {
-          $this->assertTrue(true);
-        }
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see no errors
-
-  Scenario: A method with a hook docblock tag is unused on PHPUnit 12
-    Given PHPUnit identifies as version "12.5.0"
-    And I have the following code
       """
       final class MyTestCase extends TestCase {
         /**
@@ -453,31 +370,6 @@ Feature: Dead code
       | Type                    | Message                                                            |
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @before docblock tag, use #[Before] instead |
       | PossiblyUnusedMethod    | Cannot find any calls to method NS\MyTestCase::prepare             |
-    And I see no other errors
-
-  Scenario: A docblock hook tag is ignored on a method that has a PHPUnit attribute
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes\Group;
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @before
-         */
-        #[Group('hooks')]
-        public function prepare(): void {
-          $this->assertTrue(true);
-        }
-
-        public function testSomething(): void {
-          $this->assertTrue(true);
-        }
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see these errors
-      | Type                 | Message                                                |
-      | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::prepare |
     And I see no other errors
 
   Scenario: A hook attribute of a method of a trait used by the test case is used by PHPUnit
@@ -529,58 +421,6 @@ Feature: Dead code
     Then I see these errors
       | Type                 | Message                                                     |
       | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::prepareClass |
-    And I see no other errors
-
-  Scenario: Providers named only by a docblock that PHPUnit ignores are marked as unused
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes\Group;
-
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @return iterable<string, array{int}>
-         * @psalm-pure
-         */
-        public static function provideCents(): iterable {
-          yield 'one euro' => [100];
-        }
-
-        /**
-         * @dataProvider provideCents
-         */
-        #[Group('money')]
-        public function testCents(int $cents = 100): void {
-          $this->assertSame(100, $cents);
-        }
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see these errors
-      | Type                 | Message                                                     |
-      | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::provideCents |
-    And I see no other errors
-
-  Scenario: @test next to a PHPUnit attribute does not make a method a test
-    Given I have the following code
-      """
-      use PHPUnit\Framework\Attributes\Group;
-
-      final class MyTestCase extends TestCase
-      {
-        /**
-         * @test
-         */
-        #[Group('money')]
-        public function centsAreCounted(): void {
-          $this->assertSame(100, 50 + 50);
-        }
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see these errors
-      | Type                 | Message                                                        |
-      | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::centsAreCounted |
     And I see no other errors
 
   Scenario: The code of the test suites isn't part of the API of a library
@@ -738,29 +578,6 @@ Feature: Dead code
       final class MyTestCase extends TestCase {
         use Checks {
           check as testCheck;
-        }
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see no errors
-
-  Scenario: A hook docblock tag of a method of a trait used by the test case is used by PHPUnit 11
-    Given I have the following code
-      """
-      trait Prepares {
-        /**
-         * @before
-         */
-        public function prepare(): void {
-          $this->assertTrue(true);
-        }
-      }
-
-      final class MyTestCase extends TestCase {
-        use Prepares;
-
-        public function testSomething(): void {
-          $this->assertTrue(true);
         }
       }
       """

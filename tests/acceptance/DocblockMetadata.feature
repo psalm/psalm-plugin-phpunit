@@ -1,7 +1,7 @@
 Feature: Docblock metadata ignored by PHPUnit 12 and newer
 
   Background:
-    Given PHPUnit identifies as version "11.5.0"
+    Given PHPUnit identifies as version "12.0.0"
 
   Scenario: PHPUnit 13 reports ignored docblock tags
     Given PHPUnit identifies as version "13.0-dev"
@@ -243,8 +243,8 @@ Feature: Docblock metadata ignored by PHPUnit 12 and newer
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @group docblock tag, use #[Group] instead | 6    |
     And I see no other errors
 
-  Scenario: PHPUnit 11 pin survives a config with its own autoloader
-    Given PHPUnit identifies as version "11.5.0"
+  Scenario: The PHPUnit version pin survives a config with its own autoloader
+    Given PHPUnit identifies as version "12.1.0"
     And I have the following code in "autoload.php"
       """
       <?php
@@ -253,48 +253,19 @@ Feature: Docblock metadata ignored by PHPUnit 12 and newer
       """
       <?php
       namespace NS;
+      use PHPUnit\Framework\Attributes\TestWith;
       use PHPUnit\Framework\TestCase;
 
       final class MyTestCase extends TestCase {
-        /**
-         * @test
-         */
-        public function itWorks(): void {
-          $this->assertTrue(true);
+        #[TestWith([1, 2])]
+        public function testSomething(int $number): void {
+          $this->assertSame(1, $number);
         }
       }
       """
     And the config uses the autoloader "autoload.php"
     When I run Psalm
     Then I see no errors
-
-  Scenario: PHPUnit 12 pin survives a config with its own autoloader
-    Given PHPUnit identifies as version "12.5.43"
-    And I have the following code in "autoload.php"
-      """
-      <?php
-      """
-    And I have the following code in "test.php"
-      """
-      <?php
-      namespace NS;
-      use PHPUnit\Framework\TestCase;
-
-      final class MyTestCase extends TestCase {
-        /**
-         * @test
-         */
-        public function itWorks(): void {
-          $this->assertTrue(true);
-        }
-      }
-      """
-    And the config uses the autoloader "autoload.php"
-    When I run Psalm
-    Then I see these errors
-      | Type                    | Message                                                        | Line |
-      | IgnoredDocblockMetadata | PHPUnit 12 ignores the @test docblock tag, use #[Test] instead | 7    |
-    And I see no other errors
 
   Scenario: A suppression on a trait covers the ignored docblock tags of its methods
     Given PHPUnit identifies as version "12.5.43"
@@ -519,32 +490,6 @@ Feature: Docblock metadata ignored by PHPUnit 12 and newer
     When I run Psalm with dead code detection
     Then I see no errors
 
-  Scenario: PHPUnit 11 does not report docblock metadata
-    Given PHPUnit identifies as version "11.5.0"
-    And I have the following code
-      """
-      final class MyTestCase extends TestCase {
-        /**
-         * @test
-         * @dataProvider provide
-         * @group slow
-         */
-        public function itWorks(int $number): void {
-          $this->assertSame(1, $number);
-        }
-
-        /**
-         * @return list<array{int}>
-         * @psalm-pure
-         */
-        public static function provide(): array {
-          return [[1]];
-        }
-      }
-      """
-    When I run Psalm with dead code detection
-    Then I see no errors
-
   Scenario: PHPUnit 12 reports a malformed docblock tag as ignored metadata only
     Given PHPUnit identifies as version "12.5.43"
     And I have the following code
@@ -564,7 +509,7 @@ Feature: Docblock metadata ignored by PHPUnit 12 and newer
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @group docblock tag, use #[Group] instead | 7    |
     And I see no other errors
 
-  Scenario: PHPUnit 12 reports each docblock tag PHPUnit 11 reads
+  Scenario: Each docblock tag that held metadata is reported
     Given PHPUnit identifies as version "12.5.43"
     And I have the following code
       """
@@ -701,4 +646,24 @@ Feature: Docblock metadata ignored by PHPUnit 12 and newer
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @ticket docblock tag, use #[Ticket] instead                                                                                     |
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @uses docblock tag, use #[UsesClass], #[UsesMethod] or #[UsesFunction] instead                                                  |
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @usesDefaultClass docblock tag, use #[UsesClass] instead                                                                        |
+    And I see no other errors
+
+  Scenario: Unknown @psalm tag does not hide an ignored docblock tag
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        /**
+         * @psalm-foo
+         * @group slow
+         */
+        public function testSlow(): void {
+          $this->assertTrue(true);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                    | Message                                                          | Line |
+      | IgnoredDocblockMetadata | PHPUnit 12 ignores the @group docblock tag, use #[Group] instead | 8    |
+      | InvalidDocblock         | Unrecognised annotation @psalm-foo                               | 10   |
     And I see no other errors

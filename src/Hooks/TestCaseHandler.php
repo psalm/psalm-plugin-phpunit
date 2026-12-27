@@ -61,7 +61,6 @@ use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
 use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
 use Psalm\PhpUnitPlugin\DocblockSpecials;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
-use Psalm\PhpUnitPlugin\Issue\InvalidPhpUnitAnnotation;
 use Psalm\PhpUnitPlugin\PhpUnitVersion;
 use Psalm\PhpUnitPlugin\Suppressions;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
@@ -389,7 +388,7 @@ final class TestCaseHandler implements
             }
             $with_metadata[$method->name->toLowerString()] = true;
 
-            $providers = self::getDataProviders($method, $aliases, $aliases, $class_storage);
+            $providers = self::getDataProviders($method, $aliases, $class_storage);
             foreach ($providers as $provider) {
                 if ($provider['class'] === null) {
                     continue;
@@ -446,33 +445,6 @@ final class TestCaseHandler implements
         // methods). If we instead just suppress UnusedClass, unused methods are not analyzed.
         if (!$codebase->classOrInterfaceExists($class_storage->name, $class_storage->location)) {
             return null;
-        }
-
-        $class_location = new CodeLocation($statements_source, $class_node);
-        self::reportMalformedTags(
-            $class_node,
-            $class_location,
-            Suppressions::of($class_location, [], $class_storage, $statements_source),
-        );
-
-        // PHPUnit merges the class docblocks of the traits used directly by the test case, not of nested ones
-        foreach ($class_storage->used_traits as $trait_name) {
-            $trait_storage = $codebase->classlike_storage_provider->get($trait_name);
-            if (!$trait_storage->location) {
-                continue;
-            }
-
-            $trait_location = $trait_storage->stmt_location ?? $trait_storage->location;
-            self::reportMalformedTags(
-                $codebase->classlikes->getTraitNode($trait_name),
-                $trait_location,
-                Suppressions::of(
-                    $trait_location,
-                    $trait_storage->suppressed_issues,
-                    $class_storage,
-                    $statements_source,
-                ),
-            );
         }
 
         $methods_with_metadata = [];
@@ -537,8 +509,6 @@ final class TestCaseHandler implements
                 $statements_source,
             );
 
-            self::reportMalformedTags($stmt_method, $method_storage->location, $test_suppressions);
-
             $is_test = (0 === strpos($method_name_lc, 'test') || isset($specials['test']))
                 && self::isPublicMethod($codebase, $class_storage, $method_storage, $method_name_lc);
             if ($is_test || self::isHook($specials, $method_storage)) {
@@ -552,7 +522,7 @@ final class TestCaseHandler implements
                 continue;
             }
 
-            $providers = self::getDataProviders($stmt_method, $method_aliases, $aliases, $class_storage);
+            $providers = self::getDataProviders($stmt_method, $method_aliases, $class_storage);
             $closure_providers = self::getClosureProviders($stmt_method, $method_aliases);
             // PHPUnit ignores #[TestWith] next to any data provider
             $test_with = self::countProviderAttributes($stmt_method, $method_aliases) === 0
@@ -600,13 +570,6 @@ final class TestCaseHandler implements
 
                     if (!$codebase->classOrInterfaceExists($fq_class_name, $provider_docblock_location)) {
                         // Psalm reports the missing class of an attribute argument itself
-                        if (!$provider['external']) {
-                            IssueBuffer::accepts(new Issue\UndefinedClass(
-                                'Class ' . $fq_class_name . ' does not exist',
-                                $provider_docblock_location,
-                                $fq_class_name,
-                            ), $test_suppressions);
-                        }
                         continue;
                     }
                     $apparent_provider_method_name = $fq_class_name . '::' . $provider['method'];
@@ -1574,30 +1537,7 @@ final class TestCaseHandler implements
 
     private static function isBeforeInitializer(ClassMethod $method, Aliases $aliases): bool
     {
-        return isset(self::docblockSpecials($method, $aliases)['before'])
-            || self::attributeValue($method, $aliases, Before::class) !== null;
-    }
-
-    /**
-     * The docblock metadata PHPUnit reads: none on PHPUnit 12, and, like PHPUnit's ParserChain, none on a method
-     * that has any PHPUnit attribute.
-     *
-     * @return array<string, list<array{int, string}>> Each entry is [file line, value]
-     */
-    private static function docblockSpecials(ClassMethod $method, Aliases $aliases): array
-    {
-        return PhpUnitVersion::ignoresDocblockMetadata() || self::hasPhpUnitAttribute($method, $aliases)
-            ? []
-            : DocblockSpecials::of($method);
-    }
-
-    /** @return array<string, list<array{int, string}>> Each entry is [file line, value] */
-    private static function getSpecials(ClassMethod $method, Aliases $aliases): array
-    {
-        return \array_merge(
-            self::docblockSpecials($method, $aliases),
-            self::getAttributeSpecials($method, $aliases),
-        );
+        return self::attributeValue($method, $aliases, Before::class) !== null;
     }
 
     /**
@@ -1640,33 +1580,10 @@ final class TestCaseHandler implements
     }
 
     /**
-     * $aliases resolve the attribute names and the arguments of #[DataProviderExternal]. The "Class::method"
-     * references of docblock tags are resolved with $reference_aliases (of the analysed file).
-     *
-     * @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}>
+     * @return list<array{line: int, class: string|null, method: string, validates_count: bool, skips_when_empty: bool}>
      *     class is null for a provider of the test's own class
      */
     private static function getDataProviders(
-        ClassMethod $method,
-        Aliases $aliases,
-        Aliases $reference_aliases,
-        ClassLikeStorage $class,
-    ): array {
-        return [
-            ...self::getAttributeDataProviders($method, $aliases, $class),
-            ...\array_map(
-                static fn(array $entry): array => self::parseProviderReference(
-                    $entry[0],
-                    $entry[1],
-                    $reference_aliases,
-                ),
-                self::docblockSpecials($method, $aliases)['dataProvider'] ?? [],
-            ),
-        ];
-    }
-
-    /** @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}> */
-    private static function getAttributeDataProviders(
         ClassMethod $method,
         Aliases $aliases,
         ClassLikeStorage $class,
@@ -1695,7 +1612,6 @@ final class TestCaseHandler implements
                     'line' => ($external ? $attribute : $method_name)->getStartLine(),
                     'class' => $class_name,
                     'method' => $method_name->value,
-                    'external' => $external,
                     'validates_count' => self::isAbsentOr(
                         $args['validateArgumentCount'] ?? $args[$position + 1] ?? null,
                         'true',
@@ -1816,30 +1732,6 @@ final class TestCaseHandler implements
     }
 
     /**
-     * "Class::method" or "method" (optionally with trailing parentheses), as written in a dataProvider
-     * docblock tag.
-     *
-     * @psalm-mutation-free
-     *
-     * @return array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}
-     */
-    private static function parseProviderReference(int $line, string $reference, Aliases $aliases): array
-    {
-        $parts = \explode('::', $reference, 2);
-        $method = preg_replace('/\(\s*\)$/', '', $parts[1] ?? $parts[0]);
-        assert($method !== null);
-
-        return [
-            'line' => $line,
-            'class' => isset($parts[1]) ? Type::getFQCLNFromString($parts[0], $aliases) : null,
-            'method' => $method,
-            'external' => false,
-            'validates_count' => true,
-            'skips_when_empty' => false,
-        ];
-    }
-
-    /**
      * PHPUnit appends the return value of every distinct depended-upon test that is not declared void or never
      * to the data provider values. Depending on a whole class passes no value.
      */
@@ -1869,10 +1761,9 @@ final class TestCaseHandler implements
     }
 
     /**
-     * Up to PHPUnit 12.5.39 and 13.4.2 (and on 11.5) only the first dependency counts: collecting stops at the first
-     * void dependency and at the first one larger than this test. A test of the same class shares its class-level
-     * size, so only size groups in the two method docblocks (PHPUnit 11) can make it larger. Newer releases skip
-     * both and pass the value of any later dependency.
+     * Up to PHPUnit 12.5.39 and 13.4.2 only the first dependency counts: collecting stops at the first void
+     * dependency and at the first one larger than this test. A test of the same class has the same size, one of
+     * another class may be larger. Newer releases skip both and pass the value of any later dependency.
      */
     private static function appendsDependencyValue(
         Codebase $codebase,
@@ -1899,21 +1790,8 @@ final class TestCaseHandler implements
         }
 
         [$target_class, $target_method] = \explode('::', $first);
-        $target_node = \strtolower($target_class) === \strtolower($class->name)
-            ? $class_node->getMethod($target_method)
-            : null;
-        if ($target_node === null) {
-            return false;
-        }
 
-        $size_group = '/@(?:(?:group|ticket)\s+)?(?:small|medium|large)\b/';
-        foreach ([$method->getDocComment(), $target_node->getDocComment()] as $docblock) {
-            if ($docblock !== null && \preg_match($size_group, $docblock->getText()) === 1) {
-                return false;
-            }
-        }
-
-        return true;
+        return \strtolower($target_class) === \strtolower($class->name) && $class_node->getMethod($target_method) !== null;
     }
 
     /**
@@ -1935,7 +1813,7 @@ final class TestCaseHandler implements
     }
 
     /**
-     * getAttributeDataProviders() leaves out the attributes it cannot read, such as #[DataProvider(self::NAME)] and
+     * getDataProviders() leaves out the attributes it cannot read, such as #[DataProvider(self::NAME)] and
      * #[DataProviderClosure], which is named by string as not every supported PHPUnit version has it.
      */
     private static function countProviderAttributes(ClassMethod $method, Aliases $aliases): int
@@ -1991,7 +1869,7 @@ final class TestCaseHandler implements
 
     /**
      * An upper bound of the methods the class-like declares with PHPUnit metadata, as afterClassLikeVisit() found
-     * them: a method outside it has no attribute and no docblock tag PHPUnit 11 reads. The methods in it and the ones
+     * them: a method outside it has no attribute and no docblock metadata. The methods in it and the ones
      * a test case names test* still go through every check. Null when unknown: the storage was cached by an older
      * version of the plugin.
      *
@@ -2007,25 +1885,6 @@ final class TestCaseHandler implements
 
         /** @var array<lowercase-string, true>|null */
         return $metadata['with_metadata'] ?? null;
-    }
-
-    /**
-     * PHPUnit's ParserChain ignores docblock annotations on a class or method that has any PHPUnit attribute.
-     *
-     * @internal
-     */
-    public static function hasPhpUnitAttribute(ClassLike|ClassMethod $node, Aliases $aliases): bool
-    {
-        foreach ($node->attrGroups as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if (\str_starts_with($attribute_class, 'PHPUnit\\Framework\\Attributes\\')) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -2056,16 +1915,6 @@ final class TestCaseHandler implements
                     ? $target_class . '::' . $target_name->value
                     : null;
             }
-        }
-
-        foreach (self::docblockSpecials($method, $aliases)['depends'] ?? [] as [, $value]) {
-            $is_target = \preg_match('/^(?:!?(?:clone|shallowClone)\s+)?(\S+)/', $value, $matches) === 1;
-            if (!$is_target || \str_ends_with(\strtolower($matches[1]), '::class')) {
-                continue;
-            }
-
-            $target = $matches[1];
-            $targets[] = \str_contains($target, '::') ? \ltrim($target, '\\') : $class->name . '::' . $target;
         }
 
         return $targets;
@@ -2123,7 +1972,7 @@ final class TestCaseHandler implements
     }
 
     /** @return array<string, list<array{int, string}>> */
-    private static function getAttributeSpecials(ClassMethod $method, Aliases $aliases): array
+    private static function getSpecials(ClassMethod $method, Aliases $aliases): array
     {
         return \array_filter([
             'before' => self::attributeValue($method, $aliases, Before::class),
@@ -2134,24 +1983,5 @@ final class TestCaseHandler implements
             'afterClass' => self::attributeValue($method, $aliases, AfterClass::class),
             'test' => self::attributeValue($method, $aliases, Test::class),
         ], static fn(?array $special): bool => $special !== null);
-    }
-
-    /** @param array<array-key, string> $suppressed_issues */
-    private static function reportMalformedTags(
-        ClassLike|ClassMethod $node,
-        CodeLocation $location,
-        array $suppressed_issues,
-    ): void {
-        // Nothing is read from a docblock on PHPUnit 12, malformed or not
-        if (PhpUnitVersion::ignoresDocblockMetadata()) {
-            return;
-        }
-
-        foreach (DocblockSpecials::malformed($node) as ['tag' => $tag, 'line' => $line, 'problem' => $problem]) {
-            IssueBuffer::accepts(new InvalidPhpUnitAnnotation(
-                'Annotation "@' . $tag . '" ' . $problem,
-                $location->setCommentLine($line),
-            ), $suppressed_issues);
-        }
     }
 }
