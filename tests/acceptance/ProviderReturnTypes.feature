@@ -1042,3 +1042,81 @@ Feature: Data provider return types
       | Type            | Message | Line |
       | InvalidArgument | Argument 1 of NS\MyTestCase::testSomething expects int, 'x' provided by NS\MyTestCase::provide():(array{one: list{'x'}}) | 15 |
     And I see no other errors
+
+  Scenario: Providers whose body provides no datasets are reported
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /** @psalm-pure */
+        public static function native(): array {
+          return [];
+        }
+
+        /**
+         * @return list<array{int}>
+         * @psalm-pure
+         */
+        public static function documented(): array {
+          return [];
+        }
+
+        #[DataProvider('native')]
+        public function testNative(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('documented')]
+        public function testDocumented(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message | Line |
+      | InvalidDataProvider | NS\MyTestCase::native() provides no datasets for NS\MyTestCase::testNative | 21 |
+      | InvalidDataProvider | NS\MyTestCase::documented() provides no datasets for NS\MyTestCase::testDocumented | 26 |
+    And I see no other errors
+
+  Scenario: Providers that may provide a dataset are not reported as empty
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /** @psalm-pure */
+        public static function branches(): array {
+          if (PHP_INT_SIZE === 8) {
+            return [];
+          }
+
+          return [[1]];
+        }
+
+        /**
+         * @return \Generator<int, array{int}>
+         * @psalm-pure
+         */
+        public static function generator(): \Generator {
+          if (PHP_INT_SIZE === 8) {
+            return;
+          }
+
+          yield [1];
+        }
+
+        #[DataProvider('branches')]
+        public function testBranches(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('generator')]
+        public function testGenerator(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors

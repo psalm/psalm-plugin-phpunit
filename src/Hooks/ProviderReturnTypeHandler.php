@@ -27,6 +27,7 @@ use Psalm\Type\Union;
  * A data provider with only a native return type (`iterable`, `array`, `Generator`) has no `@return` type to check
  * its datasets against, so the datasets Psalm infers from the body of the provider are kept: one type for each
  * `yield` and for each element of a returned array shape, so that datasets of different shapes are not merged.
+ * Of a provider with a @return type, they are only kept when the body provides no datasets at all.
  *
  * The storage of a method of a trait is shared by all the classes using it, and the types kept are the ones of the
  * class analysed last. Only read them while a class is analysed that has just analysed the method itself.
@@ -61,7 +62,7 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
             || !$method->isStatic()
             || !$storage instanceof MethodStorage
             || !$nodes instanceof NodeDataProvider
-            || !self::hasNativeReturnTypeOnly($storage)
+            || $storage->return_type === null
         ) {
             return null;
         }
@@ -134,7 +135,7 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
             }
         }
 
-        if ($datasets === []) {
+        if ($datasets === [] || !self::hasNativeReturnTypeOnly($storage) && !self::isEmpty($datasets)) {
             return null;
         }
 
@@ -153,6 +154,24 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
         self::$inferredTypes[$storage] = $datasets;
 
         return null;
+    }
+
+    /**
+     * Whether there are dataset types and all of them are certainly empty
+     *
+     * @param list<Union> $types
+     *
+     * @psalm-pure
+     */
+    public static function isEmpty(array $types): bool
+    {
+        foreach ($types as $type) {
+            if (!$type->isEmptyArray()) {
+                return false;
+            }
+        }
+
+        return $types !== [];
     }
 
     private static function hasMixed(Union $type): bool

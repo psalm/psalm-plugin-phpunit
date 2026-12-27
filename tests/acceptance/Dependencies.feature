@@ -423,3 +423,35 @@ Feature: Dependencies
       | Type            | Message                                                                                                                                                        |
       | InvalidArgument | Argument 1 of NS\MyTestCase::testSecond expects int, string provided by NS\MyTestCase::provide():(iterable<int, list{string}>) |
     And I see no other errors
+
+  Scenario: The values of a #[TestWith] dataset are counted without those of #[Depends]
+    Given PHPUnit identifies as version "12.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\Depends;
+      use PHPUnit\Framework\Attributes\TestWith;
+
+      final class MyTestCase extends TestCase {
+        public function testOne(): string {
+          $this->assertTrue(true);
+          return 'bar';
+        }
+
+        #[TestWith([1])]
+        #[Depends('testOne')]
+        public function testExact(int $value, string $one): void {
+          $this->assertSame((string) $value, $one);
+        }
+
+        #[TestWith([1, 'a', 'b'])]
+        #[Depends('testOne')]
+        public function testTooMany(int $value, string $one): void {
+          $this->assertSame((string) $value, $one);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type             | Message |
+      | TooManyArguments | Too many arguments for NS\MyTestCase::testTooMany - expecting 2 but saw 3 provided by #[TestWith]:(list{list{1, 'a', 'b'}}) |
+    And I see no other errors

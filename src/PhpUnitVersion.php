@@ -12,6 +12,7 @@ use PHPUnit\Runner\Version;
 final class PhpUnitVersion
 {
     private static ?bool $ignoresDocblockMetadata = null;
+    private static ?bool $reportsTooManyDatasetValues = null;
     private static ?bool $stopsCollectingDependencyValuesEarly = null;
 
     /**
@@ -20,6 +21,13 @@ final class PhpUnitVersion
     public static function ignoresDocblockMetadata(): bool
     {
         return self::$ignoresDocblockMetadata ??= \class_exists(Version::class) && Version::majorVersionNumber() >= 12;
+    }
+
+    /** Since 12.2, PHPUnit warns about a dataset with more values than the test has parameters. */
+    public static function reportsTooManyDatasetValues(): bool
+    {
+        return self::$reportsTooManyDatasetValues ??= \class_exists(Version::class)
+            && \version_compare(Version::id(), '12.2.0', '>=');
     }
 
     /**

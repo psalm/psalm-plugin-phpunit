@@ -1234,3 +1234,52 @@ Feature: Named datasets
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: The keys of a #[TestWith] dataset are checked as argument names
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestWith;
+      use PHPUnit\Framework\Attributes\TestWithJson;
+
+      trait TestsSomething {
+        #[TestWith(['second' => 1, 2])]
+        public function testInTrait(int $first, int $second = 0): void {
+          $this->assertSame($first, $second);
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        use TestsSomething;
+
+        private const ROW = ['second' => 1, 2];
+
+        #[TestWith(self::ROW)]
+        public function testConstant(int $first, int $second = 0): void {
+          $this->assertSame($first, $second);
+        }
+
+        #[TestWithJson('{"second": 1, "0": 2}')]
+        public function testJson(int $first, int $second = 0): void {
+          $this->assertSame($first, $second);
+        }
+
+        #[TestWith(['value' => 1, 'typo' => 2])]
+        public function testUnknown(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[TestWith(['second' => 1, 2])]
+        public function testPositionalAfterNamed(int $first, int $second = 0): void {
+          $this->assertSame($first, $second);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                 | Message | Line |
+      | InvalidNamedArgument | Parameter $typo does not exist on NS\MyTestCase::testUnknown, provided by #[TestWith]:(list{array{typo: 2, value: 1}}) | 30 |
+      | InvalidNamedArgument | Cannot use positional argument after named argument in the dataset of #[TestWith] | 9 |
+      | InvalidNamedArgument | Cannot use positional argument after named argument in the dataset of #[TestWith] | 20 |
+      | InvalidNamedArgument | Cannot use positional argument after named argument in the dataset of #[TestWithJson] | 25 |
+      | InvalidNamedArgument | Cannot use positional argument after named argument in the dataset of #[TestWith] | 35 |
+    And I see no other errors
