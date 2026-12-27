@@ -25,8 +25,9 @@ Layout:
 - `src/Fix/`: the classes that build the Psalter edits (a `FileManipulation`, or null when the code is not the plain
   case), while the hooks decide what to report. `Plugin` declares every fixable issue with
   `PluginFixableIssuesInterface`. `DataProviderFix` makes a provider `public static`, `AssertCountFix` writes
-  `assertCount()`, `EmptyAssertionFix` replaces `assertEmpty()` and `assertNotEmpty()`, and `ParentCallFix` adds the `parent::` call. An unfixed issue is still reported, so a fix refuses
-  whatever would need a long proof that the code keeps its meaning.
+  `assertCount()`, `EmptyAssertionFix` replaces `assertEmpty()` and `assertNotEmpty()`, and `ParentCallFix` adds the
+  `parent::` call. An unfixed issue is still reported, so a fix refuses whatever would need a long proof that the code
+  keeps its meaning.
 - `src/Hooks/DatasetTypeHandler.php`: the `AfterExpressionAnalysis` hook that keeps the types of `#[TestWith]`
   and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm

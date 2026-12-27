@@ -113,7 +113,7 @@ self::assertNotEmpty($flag); // UnspecificEmptyAssertion: assertTrue($flag)
 self::assertEmpty($string); // no issue
 ```
 
-Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`. It fixes no count comparison or empty assertion in a trait, and no empty assertion on a union or nullsafe receiver.
+Psalter fixes them. It fixes a count comparison only when the count comes second and the value is certainly an array or `Countable`. It fixes nothing in a trait for count comparisons and empty assertions, and no empty assertion on a nullsafe receiver or one that may not be a test case.
 
 ```bash
 vendor/bin/psalter --issues=UnspecificNullAssertion,UnspecificBooleanAssertion,UnspecificCountAssertion,UnspecificEqualsAssertion,UnspecificEmptyAssertion

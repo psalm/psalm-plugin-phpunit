@@ -258,9 +258,11 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         AfterMethodCallAnalysisEvent $event,
     ): array {
         $methodName = $call->name;
-        // Virtual calls are skipped: their positions may not be the call's own
+        // Virtual calls are skipped: their positions may not be the call's own.
+        // A virtual name stands for a dynamic one, which the edit would break.
         if (
             !$methodName instanceof Identifier
+            || $methodName instanceof VirtualNode
             || $call instanceof VirtualNode
             || !self::onlyReachesAssert($call, $event)
         ) {

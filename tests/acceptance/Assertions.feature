@@ -1264,3 +1264,34 @@ Feature: Assertions
         public static function assertEmpty(mixed $actual): void { echo 1; }
       }
       """
+
+  Scenario: Psalter keeps assertions whose method name is dynamic
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        public function check(bool $flag, ?int $value): void {
+          $empty = 'assertEmpty';
+          $this->{$empty}($flag);
+          $this->$empty($flag);
+          self::$empty($flag);
+          $same = 'assertSame';
+          $this->{$same}(null, $value);
+          $this->$same(null, $value);
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificEmptyAssertion,UnspecificNullAssertion"
+    Then the code is
+      """
+      final class MyTestCase extends TestCase {
+        public function check(bool $flag, ?int $value): void {
+          $empty = 'assertEmpty';
+          $this->{$empty}($flag);
+          $this->$empty($flag);
+          self::$empty($flag);
+          $same = 'assertSame';
+          $this->{$same}(null, $value);
+          $this->$same(null, $value);
+        }
+      }
+      """
