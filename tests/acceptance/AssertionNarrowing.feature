@@ -815,3 +815,188 @@ Feature: AssertionNarrowing
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: An assertion that contradicts an earlier one narrows the declared type of the property
+    Given I have the following code
+      """
+      final class Queue {
+        /** @var list<int> */
+        public array $jobs = [1];
+
+        public static ?Queue $current = null;
+
+        public static function pushToCurrent(): void {
+          if (self::$current !== null) {
+            self::$current->jobs[] = 2;
+          }
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testStaleCount(Queue $queue): void {
+          $this->assertCount(1, $queue->jobs);
+          Queue::pushToCurrent();
+          $this->assertCount(2, $queue->jobs);
+          $this->assertSame(2, $queue->jobs[1]);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: An assertion that an array is empty is outdated once another one finds an item
+    Given I have the following code
+      """
+      final class Queue {
+        /** @var list<int> */
+        public array $jobs = [];
+
+        public static function push(): void {
+          echo 'pushes to a queue';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testPush(Queue $queue): void {
+          self::assertCount(0, $queue->jobs);
+          Queue::push();
+          self::assertCount(1, $queue->jobs);
+          echo $queue->jobs[0];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A contradicting assertion narrows the type of a magic property
+    Given I have the following code
+      """
+      /** @property list<int> $jobs */
+      final class Queue {
+        /** @return list<int> */
+        public function __get(string $name): array {
+          return [\strlen($name)];
+        }
+
+        /** @param list<int> $value */
+        public function __set(string $name, array $value): void {
+          echo $name, \count($value);
+        }
+
+        public static function push(): void {
+          echo 'pushes to a queue';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testPush(Queue $queue): void {
+          self::assertCount(1, $queue->jobs);
+          Queue::push();
+          self::assertCount(2, $queue->jobs);
+          echo $queue->jobs[1];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A contradicting assertion narrows the type a generic object or a subclass gives a property
+    Given I have the following code
+      """
+      /** @template T */
+      class Node {
+        /** @var list<T> */
+        public array $values = [];
+        /** @var list<static> */
+        public array $children = [];
+
+        public static function change(): void {
+          echo 'changes a node';
+        }
+      }
+
+      /** @extends Node<string> */
+      final class Leaf extends Node {
+        public string $name = '';
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testChange(Leaf $leaf): void {
+          self::assertCount(1, $leaf->values);
+          self::assertCount(1, $leaf->children);
+          Node::change();
+          self::assertCount(2, $leaf->values);
+          self::assertCount(2, $leaf->children);
+          echo $leaf->values[1], $leaf->children[1]->name;
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A contradicting assertion does not bring back a type excluded before
+    Given I have the following code
+      """
+      final class Queue {
+        /** @var list<int>|false|null */
+        public array|false|null $jobs = null;
+        /** @var array<string, list<int>|null> */
+        public array $byName = [];
+        public int|string $id = 1;
+
+        public static function push(): void {
+          echo 'pushes to a queue';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testPush(Queue $queue): void {
+          self::assertIsArray($queue->jobs);
+          self::assertCount(1, $queue->jobs);
+          Queue::push();
+          self::assertCount(2, $queue->jobs);
+          echo $queue->jobs[1];
+        }
+
+        public function testItem(Queue $queue): void {
+          self::assertArrayHasKey('a', $queue->byName);
+          self::assertNotNull($queue->byName['a']);
+          self::assertCount(1, $queue->byName['a']);
+          Queue::push();
+          self::assertCount(2, $queue->byName['a']);
+          echo $queue->byName['a'][0];
+        }
+
+        public function testUnion(Queue $queue): void {
+          self::assertIsInt($queue->id);
+          self::assertGreaterThan(5, $queue->id);
+          Queue::push();
+          self::assertLessThan(3, $queue->id);
+          echo \abs($queue->id);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: An assertion that contradicts the declared type keeps the known type
+    Given I have the following code
+      """
+      final class Wrong {
+        /** @var array{int} */
+        public array $one = [1];
+        /** @var array{int}|null */
+        public ?array $nullable = null;
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testDocblock(Wrong $wrong): void {
+          self::assertNotNull($wrong->nullable);
+          self::assertCount(2, $wrong->one);
+          self::assertCount(2, $wrong->nullable);
+          echo $wrong->one[0], $wrong->nullable[0];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
