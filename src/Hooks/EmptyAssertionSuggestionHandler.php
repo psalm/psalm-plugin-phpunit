@@ -7,10 +7,7 @@ use function count;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
-use PhpParser\Node\Expr\FuncCall;
-use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Identifier;
-use PhpParser\Node\Name;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\FileManipulation;
@@ -30,6 +27,7 @@ use Psalm\Type\Atomic\TInt;
 use Psalm\Type\Atomic\TKeyedArray;
 use Psalm\Type\Atomic\TLiteralString;
 use Psalm\Type\Atomic\TNamedObject;
+use Psalm\Type\Atomic\TNonDecimalIntString;
 use Psalm\Type\Atomic\TNonEmptyNonspecificLiteralString;
 use Psalm\Type\Atomic\TNonEmptyString;
 use Psalm\Type\Atomic\TNull;
@@ -163,7 +161,7 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
     {
         // An undefined offset is empty, but its type does not say it may be undefined.
         // assertSame(0, count(...)) is an UnspecificCountAssertion.
-        if ($expr instanceof ArrayDimFetch || self::isCountCall($expr)) {
+        if ($expr instanceof ArrayDimFetch || AssertSameSuggestionHandler::isCountCall($expr, $event)) {
             return null;
         }
 
@@ -186,14 +184,6 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
             '[]' => $type->isArray() ? '[]' : null,
             default => $values[0],
         };
-    }
-
-    private static function isCountCall(Expr $expr): bool
-    {
-        return ($expr instanceof FuncCall && $expr->name instanceof Name && $expr->name->toLowerString() === 'count')
-            || ($expr instanceof MethodCall
-                && $expr->name instanceof Identifier
-                && $expr->name->toLowerString() === 'count');
     }
 
     /**
@@ -234,6 +224,7 @@ final class EmptyAssertionSuggestionHandler implements AfterMethodCallAnalysisIn
             $atomic instanceof TInt => ['0'],
             $atomic instanceof TLiteralString => [\var_export($atomic->value, true)],
             $atomic instanceof TNonEmptyString, $atomic instanceof TNonEmptyNonspecificLiteralString => ["'0'"],
+            $atomic instanceof TNonDecimalIntString => ["''"],
             $atomic instanceof TArray, $atomic instanceof TKeyedArray => $atomic->isTruthy() ? [] : ['[]'],
             default => null,
         };

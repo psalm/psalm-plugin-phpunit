@@ -771,8 +771,9 @@ Feature: Assertions
          * @param ''|'a' $empty
          * @param non-empty-string $zero
          * @param list<int> $list
+         * @param non-decimal-int-string $word
          */
-        public function check(?Item $item, bool $flag, Item|false $found, int $int, string $empty, string $zero, array $list): void {
+        public function check(?Item $item, bool $flag, Item|false $found, int $int, string $empty, string $zero, array $list, string $word): void {
           self::assertEmpty($item);
           self::assertEmpty($flag);
           self::assertEmpty($found);
@@ -780,6 +781,7 @@ Feature: Assertions
           self::assertEmpty($empty);
           self::assertEmpty($zero);
           self::assertEmpty($list);
+          self::assertEmpty($word);
         }
 
         public function receivers(MyTestCase|Helper $union, ?MyTestCase $nullable, ?Item $item): void {
@@ -794,16 +796,17 @@ Feature: Assertions
       """
     When I run Psalm
     Then I see these errors
-      | Type                     | Message                                        |
-      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()      |
-      | UnspecificEmptyAssertion | Use assertFalse() instead of assertEmpty()     |
-      | UnspecificEmptyAssertion | Use assertFalse() instead of assertEmpty()     |
-      | UnspecificEmptyAssertion | Use assertSame(0, ...) instead of assertEmpty()   |
-      | UnspecificEmptyAssertion | Use assertSame('', ...) instead of assertEmpty()  |
-      | UnspecificEmptyAssertion | Use assertSame('0', ...) instead of assertEmpty() |
-      | UnspecificEmptyAssertion | Use assertCount(0, ...) instead of assertEmpty()  |
-      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()      |
-      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()      |
+      | Type                     | Message                                           | Line |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()         | 15   |
+      | UnspecificEmptyAssertion | Use assertFalse() instead of assertEmpty()        | 16   |
+      | UnspecificEmptyAssertion | Use assertFalse() instead of assertEmpty()        | 17   |
+      | UnspecificEmptyAssertion | Use assertSame(0, ...) instead of assertEmpty()   | 18   |
+      | UnspecificEmptyAssertion | Use assertSame('', ...) instead of assertEmpty()  | 19   |
+      | UnspecificEmptyAssertion | Use assertSame('0', ...) instead of assertEmpty() | 20   |
+      | UnspecificEmptyAssertion | Use assertCount(0, ...) instead of assertEmpty()  | 21   |
+      | UnspecificEmptyAssertion | Use assertSame('', ...) instead of assertEmpty()  | 22   |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()         | 26   |
+      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty()         | 27   |
     And I see no other errors
 
   Scenario: assertNotEmpty with one possible falsy value suggests a precise assertion
@@ -812,21 +815,25 @@ Feature: Assertions
       final class Item {}
 
       final class MyTestCase extends TestCase {
-        public function check(?Item $item, bool $flag, Item|false $found, int $int): void {
+        /** @param non-decimal-int-string $word */
+        public function check(?Item $item, bool $flag, Item|false $found, int $int, int|true $enabled, string $word): void {
           self::assertNotEmpty($item);
           self::assertNotEmpty($flag);
           self::assertNotEmpty($found);
           self::assertNotEmpty($int);
+          self::assertNotEmpty($enabled);
+          self::assertNotEmpty($word);
         }
       }
       """
     When I run Psalm
     Then I see these errors
-      | Type                     | Message                                              |
-      | UnspecificEmptyAssertion | Use assertNotNull() instead of assertNotEmpty()      |
-      | UnspecificEmptyAssertion | Use assertTrue() instead of assertNotEmpty()         |
-      | UnspecificEmptyAssertion | Use assertNotFalse() instead of assertNotEmpty()     |
-      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() |
+      | Type                     | Message                                               | Line |
+      | UnspecificEmptyAssertion | Use assertNotNull() instead of assertNotEmpty()       | 10   |
+      | UnspecificEmptyAssertion | Use assertTrue() instead of assertNotEmpty()          | 11   |
+      | UnspecificEmptyAssertion | Use assertNotFalse() instead of assertNotEmpty()      | 12   |
+      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() | 13   |
+      | UnspecificEmptyAssertion | Use assertNotSame(0, ...) instead of assertNotEmpty() | 14   |
     And I see no other errors
 
   Scenario: values that are never empty do not prevent an assertNull suggestion
@@ -847,15 +854,25 @@ Feature: Assertions
           self::assertEmpty($closure);
           self::assertEmpty($template);
         }
+
+        public function branch(bool $flag): void {
+          if ($flag) {
+            $created = new Item();
+          }
+
+          self::assertEmpty($created);
+        }
       }
       """
     When I run Psalm
     Then I see these errors
-      | Type                     | Message                                   |
-      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
-      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
-      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
-      | UnspecificEmptyAssertion | Use assertNull() instead of assertEmpty() |
+      | Type                      | Message                                                     | Line |
+      | UnspecificEmptyAssertion  | Use assertNull() instead of assertEmpty()                   | 15   |
+      | UnspecificEmptyAssertion  | Use assertNull() instead of assertEmpty()                   | 16   |
+      | UnspecificEmptyAssertion  | Use assertNull() instead of assertEmpty()                   | 17   |
+      | UnspecificEmptyAssertion  | Use assertNull() instead of assertEmpty()                   | 18   |
+      | UnspecificEmptyAssertion  | Use assertNull() instead of assertEmpty()                   | 26   |
+      | PossiblyUndefinedVariable | Possibly undefined variable $created, first seen on line 23 | 26   |
     And I see no other errors
 
   Scenario: an UnspecificEmptyAssertion can be suppressed in a docblock
@@ -887,6 +904,8 @@ Feature: Assertions
   Scenario: assertEmpty is not reported without a single precise replacement
     Given I have the following code
       """
+      use function count as size;
+
       /** @api */
       class Open {}
 
@@ -934,6 +953,7 @@ Feature: Assertions
         public function syntax(array $list, bool $flag): void {
           self::assertEmpty($list[0]);
           self::assertEmpty(count($list));
+          self::assertEmpty(size($list));
           self::assertEmpty(actual: $flag);
           self::assertEmpty(...[$flag]);
           array_map(self::assertEmpty(...), $list);
@@ -1042,6 +1062,8 @@ Feature: Assertions
         }
       }
       """
+    When I run Psalm
+    Then I see no errors
 
   Scenario: Psalter only fixes a call when every analysis of it gives the same replacement
     Given I have the following code

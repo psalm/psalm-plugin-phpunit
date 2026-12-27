@@ -264,7 +264,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
         return $dropLiteral === null ? [$rename] : [$rename, $dropLiteral];
     }
 
-    private static function isCountCall(Expr $expr, AfterMethodCallAnalysisEvent $event): bool
+    public static function isCountCall(Expr $expr, AfterMethodCallAnalysisEvent $event): bool
     {
         if ($expr instanceof FuncCall) {
             return $expr->name instanceof Name
