@@ -590,6 +590,8 @@ final class TestCaseHandler implements
              * }> $provided_types
              */
             $provided_types = [];
+            /** @var list<array{int, string, CodeLocation}> $empty_providers line, name and location */
+            $empty_providers = [];
             foreach ($providers as $provider) {
                 $provider_docblock_location = $method_storage->location->setCommentLine($provider['line']);
 
@@ -678,20 +680,21 @@ final class TestCaseHandler implements
 
                 $provider_hint = '';
                 $provider_types = [$provider_return_type];
-                if (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
-                    // A trait method is analysed with each class using it, other methods only with their own class
-                    $provider_analysed_here = $provider_class_storage->is_trait
-                        ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
-                        : $provider_class_storage->name === $class_storage->name;
-                    $inferred_types = $provider_analysed_here
-                        ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
-                        : null;
-
-                    if ($inferred_types !== null) {
-                        $provider_types = $inferred_types;
-                    } else {
-                        $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
-                    }
+                // A trait method is analysed with each class using it, other methods only with their own class
+                $provider_analysed_here = $provider_class_storage->is_trait
+                    ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
+                    : $provider_class_storage->name === $class_storage->name;
+                $inferred_types = $provider_analysed_here
+                    ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
+                    : null;
+                // Of a provider with a @return type they are only kept when empty, as its datasets never exist
+                if ($inferred_types !== null) {
+                    $provider_types = $inferred_types;
+                } elseif (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
+                    $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
+                }
+                if (ProviderReturnTypeHandler::isEmpty($provider_types)) {
+                    $empty_providers[] = [$provider['line'], $provider_method_id . '()', $provider_docblock_location];
                 }
 
                 $provider_return_type_location = $codebase->getMethodReturnTypeLocation($provider_method_id);
@@ -747,6 +750,27 @@ final class TestCaseHandler implements
                     'hint' => '',
                     'validates_count' => $closure['validates_count'],
                 ];
+                if ($closure_return_type->isEmptyArray()) {
+                    $empty_providers[] = [$closure['line'], '#[DataProviderClosure]', $closure_location];
+                }
+            }
+
+            // PHPUnit errors only when no provider of the test has a dataset. An abstract test case doesn't run,
+            // and its subclasses may override the provider.
+            if (
+                $empty_providers !== []
+                && \count($empty_providers) === \max(
+                    \count($providers),
+                    self::countProviderAttributes($stmt_method, $method_aliases),
+                )
+                && !\in_array(true, \array_column($providers, 'skips_when_empty'), true)
+                && !$class_storage->abstract
+            ) {
+                [, $provider_name, $location] = \min($empty_providers);
+                IssueBuffer::accepts(new InvalidDataProvider(
+                    $provider_name . ' provides no datasets for ' . $method_name,
+                    $location,
+                ), $test_suppressions);
             }
 
             foreach ($test_with as $dataset) {
@@ -1619,7 +1643,7 @@ final class TestCaseHandler implements
      * $aliases resolve the attribute names and the arguments of #[DataProviderExternal]. The "Class::method"
      * references of docblock tags are resolved with $reference_aliases (of the analysed file).
      *
-     * @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool}>
+     * @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}>
      *     class is null for a provider of the test's own class
      */
     private static function getDataProviders(
@@ -1641,7 +1665,7 @@ final class TestCaseHandler implements
         ];
     }
 
-    /** @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool}> */
+    /** @return list<array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}> */
     private static function getAttributeDataProviders(
         ClassMethod $method,
         Aliases $aliases,
@@ -1675,6 +1699,10 @@ final class TestCaseHandler implements
                     'validates_count' => self::isAbsentOr(
                         $args['validateArgumentCount'] ?? $args[$position + 1] ?? null,
                         'true',
+                    ),
+                    'skips_when_empty' => !self::isAbsentOr(
+                        $args['skipWhenEmpty'] ?? $args[$position + 2] ?? null,
+                        'false',
                     ),
                 ];
             }
@@ -1793,7 +1821,7 @@ final class TestCaseHandler implements
      *
      * @psalm-mutation-free
      *
-     * @return array{line: int, class: string|null, method: string, external: bool, validates_count: bool}
+     * @return array{line: int, class: string|null, method: string, external: bool, validates_count: bool, skips_when_empty: bool}
      */
     private static function parseProviderReference(int $line, string $reference, Aliases $aliases): array
     {
@@ -1807,6 +1835,7 @@ final class TestCaseHandler implements
             'method' => $method,
             'external' => false,
             'validates_count' => true,
+            'skips_when_empty' => false,
         ];
     }
 

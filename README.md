@@ -52,6 +52,14 @@ public function testLimit(int $cents): void {}
 
 #[TestWith([100, 'EUR'])] // TooManyArguments, on PHPUnit 12.2 and newer
 public function testRound(int $cents): void {}
+
+public static function refunds(): array
+{
+    return [];
+}
+
+#[DataProvider('refunds')] // InvalidDataProvider
+public function testRefund(int $cents): void {}
 ```
 
 ### Test discovery and unused code

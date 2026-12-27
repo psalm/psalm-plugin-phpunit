@@ -25,7 +25,7 @@ Layout:
   and `#[TestWithJson]` data and of `#[DataProviderClosure]` return values, which Psalm throws away after analysing the attribute.
 - `src/Hooks/ProviderReturnTypeHandler.php`: the `AfterFunctionLikeAnalysis` hook that keeps the type Psalm
   infers for each dataset of a static provider with only a native return type (never the merged type of all
-  datasets). `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its
+  datasets), and of a provider with a `@return` type whose body provides no datasets. `TestCaseHandler` checks the datasets against it only for providers of the analysed class or its
   traits (other storages may be analysed by another process).
 - `src/Hooks/MockMethodHandler.php`: the `AfterExpressionAnalysis` hook that reports
   `->method('typo')` on mocks and stubs as `UndefinedMethod`.

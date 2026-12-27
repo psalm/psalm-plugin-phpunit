@@ -1530,3 +1530,188 @@ Feature: Data providers
       | Type                | Message                                                     |
       | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be static |
     And I see no other errors
+
+  Scenario: A test is reported when all of its providers are empty
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return array{}
+         * @psalm-pure
+         */
+        public static function none(): array {
+          return [];
+        }
+
+        /**
+         * @return list<array{int}>
+         * @psalm-pure
+         */
+        public static function some(): array {
+          return [[1]];
+        }
+
+        /** @psalm-pure */
+        public static function alsoNone(): array {
+          return [];
+        }
+
+        #[DataProvider('none')]
+        #[DataProvider('alsoNone')]
+        public function testNone(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('none')]
+        #[DataProvider('some')]
+        public function testSome(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('none')]
+        #[DataProvider(self::class)]
+        public function testUnreadable(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message | Line |
+      | InvalidDataProvider | NS\MyTestCase::none() provides no datasets for NS\MyTestCase::testNone | 29 |
+    And I see no other errors
+
+  Scenario: An empty provider with skipWhenEmpty: true skips the test
+    Given PHPUnit identifies as version "13.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return array{}
+         * @psalm-pure
+         */
+        public static function none(): array {
+          return [];
+        }
+
+        #[DataProvider('none', true, true)]
+        public function testSkipped(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('none', true, false)]
+        public function testNotSkipped(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message |
+      | InvalidDataProvider | NS\MyTestCase::none() provides no datasets for NS\MyTestCase::testNotSkipped |
+    And I see no other errors
+
+  Scenario: An abstract test case may have an empty provider for its subclasses to override
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return list<array{int}>
+         * @psalm-pure
+         */
+        public static function provide(): array {
+          return [];
+        }
+
+        #[DataProvider('provide')]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: The @return datasets of an empty provider are not checked
+    Given PHPUnit identifies as version "13.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return list<array{int, int}>
+         * @psalm-pure
+         */
+        public static function pairs(): array {
+          return [];
+        }
+
+        #[DataProvider('pairs', true, true)]
+        public function testSkipped(int $value): void {
+          $this->assertSame(1, $value);
+        }
+
+        #[DataProvider('pairs')]
+        public function testNotSkipped(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message |
+      | InvalidDataProvider | NS\MyTestCase::pairs() provides no datasets for NS\MyTestCase::testNotSkipped |
+    And I see no other errors
+
+  Scenario: InvalidDataProvider for an empty provider can be suppressed on the test method
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        /** @psalm-pure */
+        public static function none(): array {
+          return [];
+        }
+
+        /**
+         * @psalm-suppress InvalidDataProvider
+         */
+        #[DataProvider('none')]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A skipWhenEmpty flag that is not a literal is assumed true
+    Given PHPUnit identifies as version "13.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      final class MyTestCase extends TestCase {
+        private const SKIP = true;
+
+        /** @psalm-pure */
+        public static function none(): array {
+          return [];
+        }
+
+        #[DataProvider('none', true, self::SKIP)]
+        public function testSomething(int $value): void {
+          $this->assertSame(1, $value);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
