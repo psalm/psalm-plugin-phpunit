@@ -35,6 +35,9 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
         class_exists(Hooks\AssertSameSuggestionHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\AssertSameSuggestionHandler::class);
 
+        class_exists(Hooks\AssertionNarrowingHandler::class, true);
+        $psalm->registerHooksFromClass(Hooks\AssertionNarrowingHandler::class);
+
         class_exists(Hooks\MockMethodHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\MockMethodHandler::class);
 

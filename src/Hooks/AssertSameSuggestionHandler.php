@@ -225,7 +225,7 @@ final class AssertSameSuggestionHandler implements AfterMethodCallAnalysisInterf
     /**
      * A union receiver such as TestCase|Helper may reach Helper::assertSame(), which has no assertNull().
      */
-    private static function onlyReachesAssert(MethodCall|StaticCall $call, AfterMethodCallAnalysisEvent $event): bool
+    public static function onlyReachesAssert(MethodCall|StaticCall $call, AfterMethodCallAnalysisEvent $event): bool
     {
         if ($call instanceof StaticCall) {
             return $call->class instanceof Name;
