@@ -3,6 +3,7 @@
 namespace Psalm\PhpUnitPlugin;
 
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
+use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
@@ -52,6 +53,9 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
         class_exists(Hooks\MissingParentCallHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\MissingParentCallHandler::class);
 
+        class_exists(Hooks\ParentCallFixHandler::class, true);
+        $psalm->registerHooksFromClass(Hooks\ParentCallFixHandler::class);
+
         class_exists(Hooks\DataProviderNarrowingHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\DataProviderNarrowingHandler::class);
 
@@ -72,6 +76,7 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
     {
         return [
             InvalidDataProvider::class,
+            MissingParentCall::class,
             UnspecificEqualsAssertion::class,
             UnspecificNullAssertion::class,
             UnspecificBooleanAssertion::class,

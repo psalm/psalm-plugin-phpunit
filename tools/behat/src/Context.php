@@ -39,6 +39,7 @@ final class Context implements BehatContext
     private bool $declaresDataProviderClosure = false;
     private bool $marksAllNonInternalCodeAsApi = false;
     private string $codePreamble = self::DEFAULT_PREAMBLE;
+    private bool $hasWindowsLineEndings = false;
     private ?string $processOutput = null;
     private int $exitCode = 0;
     private bool $processFailed = false;
@@ -347,6 +348,14 @@ final class Context implements BehatContext
         $this->writeFile('code.php', $this->codePreamble . "\n" . $code->getRaw());
     }
 
+    /** Converts code.php, and the code expected in it. */
+    #[Given('the code has Windows line endings')]
+    public function theCodeHasWindowsLineEndings(): void
+    {
+        $this->hasWindowsLineEndings = true;
+        $this->writeFile('code.php', \str_replace("\n", "\r\n", (string) \file_get_contents($this->scenarioDirectory() . '/code.php')));
+    }
+
     #[When('I run Psalm')]
     public function iRunPsalm(): void
     {
@@ -557,7 +566,8 @@ final class Context implements BehatContext
     #[Then('the code is')]
     public function theCodeIs(PyStringNode $expected): void
     {
-        $this->assertCode('code.php', $this->codePreamble . "\n" . $expected->getRaw());
+        $code = $this->codePreamble . "\n" . $expected->getRaw();
+        $this->assertCode('code.php', $this->hasWindowsLineEndings ? \str_replace("\n", "\r\n", $code) : $code);
     }
 
     private function assertCode(string $file, string $expected): void

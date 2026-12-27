@@ -134,6 +134,20 @@ final class OrderTest extends DatabaseTestCase
 }
 ```
 
+Psalter adds the call last in `tearDown()` and `tearDownAfterClass()`, first in the other hooks. It keeps trait methods, and tear down hooks that may end early.
+
+```bash
+vendor/bin/psalter --issues=MissingParentCall
+```
+
+```php
+protected function tearDown(): void
+{
+    $this->order = null;
+    parent::tearDown(); // added
+}
+```
+
 ### `#[\Override]` on fixture methods
 
 A `parent::` call already shows that a fixture method (`setUp()`, `tearDown()`, `setUpBeforeClass()`, `tearDownAfterClass()`, `assertPreConditions()`, `assertPostConditions()`) is an override. Set `ensureOverrideAttributeOnFixtureMethods` to `false` (the default is `true`) to not require the attribute there. Psalter doesn't add it either.

@@ -85,18 +85,27 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
                 continue;
             }
 
-            IssueBuffer::accepts(
-                new MissingParentCall(
-                    \sprintf('Missing call to parent::%s()', $methodName),
-                    $methodStorage->location,
-                ),
-                Suppressions::of(
-                    $methodStorage->location,
-                    $methodStorage->suppressed_issues + $declaringStorage->suppressed_issues,
-                    $storage,
-                    $source,
-                ),
+            $issue = new MissingParentCall(
+                \sprintf('Missing call to parent::%s()', $methodName),
+                $methodStorage->location,
             );
+            $suppressedIssues = Suppressions::of(
+                $methodStorage->location,
+                $methodStorage->suppressed_issues + $declaringStorage->suppressed_issues,
+                $storage,
+                $source,
+            );
+            $code = $codebase->getFileContents($source->getFilePath());
+            $parentMethod = $codebase->methods->getStorage($parentId);
+            // The parent of a trait method differs by class
+            $fix = $declaringStorage->is_trait
+                ? null
+                : ParentCallFixHandler::fix($code, $classNode, $method, $methodStorage, $parentMethod);
+            if ($fix !== null && $codebase->shouldFixIssue($issue, $suppressedIssues)) {
+                $event->setFileReplacements([...$event->getFileReplacements(), $fix]);
+            } else {
+                IssueBuffer::accepts($issue, $suppressedIssues, $fix !== null);
+            }
         }
 
         return null;

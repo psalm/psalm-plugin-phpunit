@@ -38,6 +38,9 @@ Layout:
   metadata is ignored by PHPUnit, so the plugin reports it and stops honouring it in `TestCaseHandler`.
 - `src/Hooks/MissingParentCallHandler.php` and `src/Issue/MissingParentCall.php`: the
   `AfterClassLikeAnalysis` hook and plugin issue for `setUp()`-style overrides without a `parent::` call.
+- `src/Hooks/ParentCallFixHandler.php`: the Psalter fix of `MissingParentCall` (the call goes last in tear down hooks,
+  first in the others), and the `AfterFunctionLikeAnalysis` hook that keeps whether the end of a tear down hook is
+  always reached, as the types this depends on are gone once the class is analysed.
 - `src/Hooks/FixtureMethodOverrideHandler.php`: registered only for the plugin option
   `ensureOverrideAttributeOnFixtureMethods` = `false`. Suppresses `MissingOverrideAttribute` on `setUp()`-style
   overrides that call `parent::`. `src/PluginConfig.php` reads the options, `src/FixtureMethods.php` lists the methods.
@@ -218,6 +221,7 @@ workaround explicitly in the report.
     `When I run Psalter with the issues "X" on "<file>"` analyses that file only, and
     `Then the code in "<file>" is` compares another file, without the preamble.
     `Then Psalm can fix N of the issues on "<file>"` counts the issues Psalm marks as fixable.
+    `Given the code has Windows line endings` converts `code.php` and the code `Then the code is` expects.
   - `When I run Psalm with an overlay of "<file>"` records the references first, so it takes two runs;
     `Then the overlay is refused because "<file>" is read by the plugin` covers `Plugin::getFileReads()`.
 - Ways a scenario silently asserts nothing:
