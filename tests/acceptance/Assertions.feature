@@ -495,7 +495,7 @@ Feature: Assertions
           $this->assertNull($value);
           $this->assertTrue($flag);
           $this->assertSame(1, $int);
-          $this->assertSame(2, count($items));
+          $this->assertCount(2, $items);
         }
       }
       """
@@ -754,6 +754,145 @@ Feature: Assertions
          */
         public function check(MyTestCase $testCase, ?int $value): void {
           $testCase->assertNull($value);
+        }
+      }
+      """
+
+  Scenario: Psalter replaces count comparisons with assertCount()
+    Given I have the following code
+      """
+      final class MyTestCase extends TestCase {
+        public function testCount(): void {
+          $items = array_fill(0, random_int(1, 5), 'a');
+          $object = new \ArrayObject($items);
+          $expected = random_int(1, 5);
+          $this->assertSame(3, count($items));
+          self::assertSame($expected, \count($items, ), 'Message');
+          static::assertNotSame(3, count($items));
+          $this->assertEquals(3, $object->count());
+          $this->assertNotEquals(3, (clone $object)->count());
+          $this->assertSame(
+            3, count(
+              $items
+            ), // items
+          );
+          $this->assertSame(
+            3,
+            $object
+              ->count(),
+            'Message', // why
+          );
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion"
+    Then the code is
+      """
+      final class MyTestCase extends TestCase {
+        public function testCount(): void {
+          $items = array_fill(0, random_int(1, 5), 'a');
+          $object = new \ArrayObject($items);
+          $expected = random_int(1, 5);
+          $this->assertCount(3, $items);
+          self::assertCount($expected, $items, 'Message');
+          static::assertNotCount(3, $items);
+          $this->assertCount(3, $object);
+          $this->assertNotCount(3, (clone $object));
+          $this->assertCount(
+            3, $items, // items
+          );
+          $this->assertCount(
+            3,
+            $object,
+            'Message', // why
+          );
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: Psalter keeps count comparisons other than the usual ones, and suppressed ones
+    Given I have the following code
+      """
+      trait ComparesCounts {
+        public function check(): void {
+          TestCase::assertSame(3, count([1, 2]));
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        use ComparesCounts;
+
+        /**
+         * @param list<int>|null $nullable
+         * @param array<int>|\Iterator<int, int> $iterable
+         * @param list<int> $items
+         */
+        public function check(mixed $mixed, ?array $nullable, array|\Iterator $iterable, array $items): void {
+          $this->assertSame(3, count($mixed));
+          $this->assertSame(3, count($nullable));
+          $this->assertSame(3, count($iterable));
+          $this->assertSame(count($items), 3);
+          $this->assertSame(3, /* items */ count($items));
+          $this->assertSame(3, count($items /* items */));
+        }
+
+        /**
+         * @param list<int> $items
+         * @psalm-suppress UnspecificCountAssertion
+         */
+        public function suppressed(array $items): void {
+          $this->assertSame(3, count($items));
+        }
+
+        /**
+         * @param list<int> $items
+         */
+        public function control(array $items): void {
+          $this->assertSame(3, count($items));
+        }
+      }
+      """
+    When I run Psalter with the issues "UnspecificCountAssertion"
+    Then the code is
+      """
+      trait ComparesCounts {
+        public function check(): void {
+          TestCase::assertSame(3, count([1, 2]));
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        use ComparesCounts;
+
+        /**
+         * @param list<int>|null $nullable
+         * @param array<int>|\Iterator<int, int> $iterable
+         * @param list<int> $items
+         */
+        public function check(mixed $mixed, ?array $nullable, array|\Iterator $iterable, array $items): void {
+          $this->assertSame(3, count($mixed));
+          $this->assertSame(3, count($nullable));
+          $this->assertSame(3, count($iterable));
+          $this->assertSame(count($items), 3);
+          $this->assertSame(3, /* items */ count($items));
+          $this->assertSame(3, count($items /* items */));
+        }
+
+        /**
+         * @param list<int> $items
+         * @psalm-suppress UnspecificCountAssertion
+         */
+        public function suppressed(array $items): void {
+          $this->assertSame(3, count($items));
+        }
+
+        /**
+         * @param list<int> $items
+         */
+        public function control(array $items): void {
+          $this->assertCount(3, $items);
         }
       }
       """
