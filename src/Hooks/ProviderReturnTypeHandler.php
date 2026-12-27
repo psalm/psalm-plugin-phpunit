@@ -102,7 +102,7 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
         $datasets = [];
         if ($finder->findFirstInstanceOf($statements, Yield_::class) !== null) {
             foreach ($yield_types as $yield_type) {
-                $generator = \count($yield_type->getAtomicTypes()) === 1 ? $yield_type->getSingleAtomic() : null;
+                $generator = $yield_type->isSingleAtomic() ? $yield_type->getSingleAtomic() : null;
                 if (!$generator instanceof TGenericObject || $generator->value !== 'Generator') {
                     return null;
                 }

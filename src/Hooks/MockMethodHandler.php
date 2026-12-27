@@ -176,7 +176,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface, After
         }
 
         // a union of doubles accepts what any of them does, which is not worth finding out
-        $classes = \count($doubleType->getAtomicTypes()) === 1
+        $classes = $doubleType->isSingleAtomic()
             ? self::configurableClasses($codebase, $doubleType->getSingleAtomic())
             : [];
         $declared = [];
@@ -301,9 +301,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface, After
     ): void {
         $types = $source->getNodeTypeProvider();
         $classType = $types->getType($classExpr);
-        $classAtomic = $classType !== null && \count($classType->getAtomicTypes()) === 1
-            ? $classType->getSingleAtomic()
-            : null;
+        $classAtomic = $classType?->isSingleAtomic() ? $classType->getSingleAtomic() : null;
         // other class strings may stand for a child class
         if (
             !$methods instanceof Array_
@@ -444,7 +442,7 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface, After
      */
     private static function isObjectOf(?Union $type, array $classes): bool
     {
-        if ($type === null || \count($type->getAtomicTypes()) !== 1) {
+        if ($type === null || !$type->isSingleAtomic()) {
             return false;
         }
 
