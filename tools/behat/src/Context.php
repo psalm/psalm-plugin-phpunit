@@ -234,6 +234,15 @@ final class Context implements BehatContext
     }
 
     /**
+     * The attributes are declared since PHPUnit 12.3.
+     */
+    #[Given('PHPUnit declares the TestDox formatter attributes')]
+    public function phpunitDeclaresTheTestDoxFormatterAttributes(): void
+    {
+        $this->phpunitStubs[] = 'TestDoxFormatter.phpstub';
+    }
+
+    /**
      * The shim lives beside the scenario directory, so it is not part of the analysed project.
      *
      * @return non-empty-string

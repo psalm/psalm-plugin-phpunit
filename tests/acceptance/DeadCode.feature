@@ -583,3 +583,202 @@ Feature: Dead code
       """
     When I run Psalm with dead code detection
     Then I see no errors
+
+  Scenario: TestDox formatters are used by PHPUnit
+    Given PHPUnit declares the TestDox formatter attributes
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\TestDoxFormatter;
+      use PHPUnit\Framework\Attributes\TestDoxFormatterExternal;
+
+      final class MyTestCase extends TestCase {
+        /**
+         * @return list<array{int}>
+         * @psalm-pure
+         */
+        public static function amounts(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('amounts')]
+        #[TestDoxFormatter('describe')]
+        public function testOwnFormatter(int $cents): void {
+          $this->assertSame(1, $cents);
+        }
+
+        /** @psalm-pure */
+        public static function describe(int $cents): string {
+          return 'amount ' . $cents;
+        }
+
+        #[DataProvider('amounts')]
+        #[TestDoxFormatterExternal(Formatter::class, 'format')]
+        public function testExternalFormatter(int $cents): void {
+          $this->assertSame(1, $cents);
+        }
+
+        /** @psalm-pure */
+        public static function unused(int $cents): string {
+          return 'amount ' . $cents;
+        }
+      }
+
+      /** @psalm-pure */
+      final class Formatter {
+        /** @psalm-pure */
+        public static function format(int $cents): string {
+          return 'amount ' . $cents;
+        }
+      }
+      """
+    When I run Psalm with dead code detection
+    Then I see these errors
+      | Type                 | Message                                               |
+      | PossiblyUnusedMethod | Cannot find any calls to method NS\MyTestCase::unused |
+    And I see no other errors
+
+  Scenario: A TestDox formatter of a trait used by the test case is used by PHPUnit
+    Given PHPUnit declares the TestDox formatter attributes
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\TestDoxFormatter;
+
+      trait Describes {
+        #[TestDoxFormatter('describe')]
+        public function testSomething(): void {
+          $this->assertTrue(true);
+        }
+
+        /** @psalm-pure */
+        public static function describe(): string {
+          return 'something';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        use Describes;
+      }
+      """
+    When I run Psalm with dead code detection
+    Then I see no errors
+
+  Scenario: The comparison method of assertObjectEquals is used by PHPUnit
+    Given I have the following code
+      """
+      /** @psalm-immutable */
+      final class Money {
+        public function __construct(private int $cents) {}
+
+        public function equals(self $other): bool {
+          return $this->cents === $other->cents;
+        }
+
+        public function sameAs(self $other): bool {
+          return $this->cents === $other->cents;
+        }
+
+        public function differs(self $other): bool {
+          return $this->cents !== $other->cents;
+        }
+
+        public function matches(self $other): bool {
+          return $this->cents === $other->cents;
+        }
+
+        public function unused(self $other): bool {
+          return $this->cents === $other->cents;
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testMoney(): void {
+          self::assertObjectEquals(new Money(1), new Money(1));
+          $this->assertObjectEquals(new Money(1), new Money(1), 'sameAs');
+          self::assertObjectNotEquals(new Money(1), new Money(1), 'differs');
+          self::assertThat(new Money(1), self::objectEquals(new Money(1), 'matches'));
+        }
+      }
+      """
+    When I run Psalm with dead code detection
+    Then I see these errors
+      | Type                 | Message                                          |
+      | PossiblyUnusedMethod | Cannot find any calls to method NS\Money::unused |
+    And I see no other errors
+
+  Scenario: The implementation of a comparison method declared by an interface is used by PHPUnit
+    Given I have the following code
+      """
+      /** @psalm-immutable */
+      interface Comparable {
+        public function equals(self $other): bool;
+      }
+
+      /** @psalm-immutable */
+      final class Money implements Comparable {
+        #[\Override]
+        public function equals(Comparable $other): bool {
+          return $other === $this;
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testMoney(): void {
+          $this->compare(new Money());
+        }
+
+        private function compare(Comparable $money): void {
+          self::assertObjectEquals($money, $money);
+        }
+      }
+      """
+    When I run Psalm with dead code detection
+    Then I see no errors
+
+  Scenario: Extensions of the PHPUnit configuration are used by PHPUnit
+    Given I have the following code in "phpunit.xml"
+      """
+      <phpunit>
+        <extensions>
+          <bootstrap class="\NS\MyExtension"/>
+        </extensions>
+      </phpunit>
+      """
+    And I have the following code
+      """
+      use PHPUnit\Runner\Extension\Extension;
+      use PHPUnit\Runner\Extension\Facade;
+      use PHPUnit\Runner\Extension\ParameterCollection;
+      use PHPUnit\TextUI\Configuration\Configuration;
+
+      final class MyExtension implements Extension {
+        private int $runs;
+
+        public function __construct() {
+          $this->runs = 0;
+        }
+
+        #[\Override]
+        public function bootstrap(Configuration $configuration, Facade $facade, ParameterCollection $parameters): void {
+          $this->runs++;
+          echo $this->runs;
+        }
+
+        public function unused(): void {
+          echo 'unused';
+        }
+      }
+
+      final class OtherExtension implements Extension {
+        #[\Override]
+        public function bootstrap(Configuration $configuration, Facade $facade, ParameterCollection $parameters): void {
+          echo 'other';
+        }
+      }
+      """
+    When I run Psalm with dead code detection
+    Then I see these errors
+      | Type                 | Message                                                |
+      | PossiblyUnusedMethod | Cannot find any calls to method NS\MyExtension::unused |
+      | UnusedClass          | Class NS\OtherExtension is never used                  |
+    And I see no other errors

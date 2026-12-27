@@ -50,6 +50,9 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
         class_exists(Hooks\DocblockMetadataHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\DocblockMetadataHandler::class);
 
+        class_exists(Hooks\ReflectionUseHandler::class, true);
+        $psalm->registerHooksFromClass(Hooks\ReflectionUseHandler::class);
+
         class_exists(Hooks\MissingParentCallHandler::class, true);
         $psalm->registerHooksFromClass(Hooks\MissingParentCallHandler::class);
 
