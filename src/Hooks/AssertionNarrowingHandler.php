@@ -5,13 +5,18 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
+use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\NullsafeMethodCall;
+use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticPropertyFetch;
 use PhpParser\Node\Expr\Variable;
+use Psalm\Codebase;
 use Psalm\Context;
 use Psalm\Internal\Analyzer\Statements\Expression\ExpressionIdentifier;
 use Psalm\Internal\Analyzer\Statements\ExpressionAnalyzer;
 use Psalm\Internal\Analyzer\StatementsAnalyzer;
+use Psalm\Internal\Type\Comparator\UnionTypeComparator;
 use Psalm\IssueBuffer;
 use Psalm\Node\Expr\VirtualArrayDimFetch;
 use Psalm\PhpUnitPlugin\PhpUnit\AssertCall;
@@ -65,6 +70,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         'assertcount' => true,
         'assertnotcount' => true,
         'assertempty' => true,
+        'assertsame' => true,
         'assertnotsame' => true,
         'assertcontains' => true,
         'assertcontainsequals' => true,
@@ -125,6 +131,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             'assertcount' => self::count($first, $second, false),
             'assertnotcount' => self::count($first, $second, true),
             'assertempty' => self::empty($first),
+            'assertsame' => self::same($event->getCodebase(), $first[1], $second[0]),
             'assertnotsame' => self::notSame($first, $second),
             'assertcontains' => self::contains($first, $second),
             'assertcontainsequals' => self::notEmpty($second),
@@ -162,12 +169,10 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                 : null;
             if ($varId !== null) {
                 $newTypes[$varId][] = [$assertion];
-                while ($expr instanceof ArrayDimFetch) {
-                    $expr = $expr->var;
-                }
-                $propertyId = $expr instanceof Variable ? null : self::varId($expr, $context->self, $source);
-                if ($propertyId !== null) {
-                    $properties[$propertyId] = $expr;
+                // The key assertions assert on the array
+                $expr = $expr instanceof VirtualArrayDimFetch ? $expr->var : $expr;
+                if ($expr instanceof PropertyFetch || $expr instanceof StaticPropertyFetch) {
+                    $properties[(string) self::varId($expr, $context->self, $source)] = $expr;
                 }
             }
         }
@@ -178,6 +183,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
 
         // The assertion always fails for the known type. A call may have changed the property where Psalm can't see it:
         // narrow what a new read of the property gives. If that fails too, a docblock is wrong: keep the known type.
+        // Also keep it for a union, as the test may have excluded some of its types before.
         $declared = clone $context;
         foreach ($properties as $propertyId => $property) {
             $known = $context->vars_in_scope[$propertyId] ?? null;
@@ -191,12 +197,14 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             IssueBuffer::clearRecordingLevel();
             IssueBuffer::stopRecording();
 
-            // What the test excluded before is most likely still excluded
             $builder = ($declared->vars_in_scope[$propertyId] ?? $known)->getBuilder();
             foreach (['null', 'false'] as $type) {
-                if (!$known->hasType($type) && !$builder->isSingleAtomic()) {
+                if (!$known->hasType($type)) {
                     $builder->removeType($type);
                 }
+            }
+            if (!$builder->isSingleAtomic()) {
+                return;
             }
             $declared->vars_in_scope[$propertyId] = $builder->freeze();
         }
@@ -341,6 +349,37 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         }
 
         return [[$actual[0], new Empty_(), true]];
+    }
+
+    /**
+     * An actual value that isn't null has not stopped at a `?->`. Only the first object of a chain is narrowed.
+     *
+     * @return list<array{Expr, Assertion, bool}>
+     */
+    private static function same(Codebase $codebase, Union $expected, Expr $actual): array
+    {
+        $object = null;
+        $isCalled = false;
+        while ($actual instanceof PropertyFetch
+            || $actual instanceof NullsafePropertyFetch
+            || $actual instanceof MethodCall
+            || $actual instanceof NullsafeMethodCall
+            || $actual instanceof ArrayDimFetch
+        ) {
+            $isCalled = $isCalled || $actual instanceof MethodCall || $actual instanceof NullsafeMethodCall;
+            if ($actual instanceof NullsafePropertyFetch || $actual instanceof NullsafeMethodCall) {
+                $object = $actual->var;
+            }
+
+            $actual = $actual->var;
+        }
+
+        // A method may set the property its object was read from to null
+        return $object === null
+            || ($isCalled && !$object instanceof Variable)
+            || UnionTypeComparator::canExpressionTypesBeIdentical($codebase, $expected, Type::getNull())
+                ? []
+                : [[$object, new IsNotIdentical(new TNull()), false]];
     }
 
     /**
