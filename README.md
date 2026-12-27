@@ -71,6 +71,34 @@ public function testPrice(array $row): void
 }
 ```
 
+A provider that a subclass implements or overrides for an inherited test is checked too.
+
+```php
+abstract class PriceTest extends TestCase
+{
+    /** @return iterable<array<mixed>> */
+    abstract public static function amounts(): iterable;
+
+    #[DataProvider('amounts')] // MixedArgument, the declared datasets are mixed
+    public function testAmount(int $cents): void {}
+}
+
+final class EuroPriceTest extends PriceTest
+{
+    public static function amounts(): array { return [['100']]; } // InvalidArgument
+}
+
+final class YenPriceTest extends PriceTest
+{
+    public static function amounts(): array { return [[]]; } // TooFewArguments
+}
+
+final class PoundPriceTest extends PriceTest
+{
+    public static function amounts(): array { return []; } // InvalidDataProvider
+}
+```
+
 Psalter makes a provider `public static`, also one of a parent or another class. It keeps providers that may need an instance, override a method or are overridden, and those of traits.
 
 ```bash

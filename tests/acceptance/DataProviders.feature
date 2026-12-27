@@ -1242,6 +1242,572 @@ Feature: Data providers
       | InvalidDataProvider | Data provider method NS\MyTestCase::provide must be static |
     And I see no other errors
 
+  Scenario: Datasets of implementations of an abstract data provider are checked for the inherited test
+    Given PHPUnit identifies as version "12.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<mixed>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      final class WrongTestCase extends BaseTestCase {
+        /**
+         * @return list<array{string}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      final class SurplusTestCase extends BaseTestCase {
+        /**
+         * @return list<array{int, int}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [[100, 1]];
+        }
+      }
+
+      final class MissingTestCase extends BaseTestCase {
+        /**
+         * @return list<array{}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [[]];
+        }
+      }
+
+      final class EmptyTestCase extends BaseTestCase {
+        /**
+         * @return array{}
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message                                                                                                                                                      |
+      | MixedArgument       | Argument 1 of NS\BaseTestCase::testAmount cannot be mixed, expecting int provided by NS\BaseTestCase::amounts():(array<array-key, array<array-key, mixed>>)  |
+      | InvalidArgument     | Argument 1 of NS\WrongTestCase::testAmount expects int, string provided by NS\WrongTestCase::amounts():(list<list{string}>)                                 |
+      | TooManyArguments    | Too many arguments for NS\SurplusTestCase::testAmount - expecting 1 but saw 2 provided by NS\SurplusTestCase::amounts():(list<list{int, int}>)               |
+      | TooFewArguments     | Too few arguments for NS\MissingTestCase::testAmount - expecting at least 1, but saw 0 provided by NS\MissingTestCase::amounts():(list<array<never, never>>) |
+      | InvalidDataProvider | NS\EmptyTestCase::amounts() provides no datasets for NS\EmptyTestCase::testAmount                                                                            |
+    And I see no other errors
+
+  Scenario: An overriding data provider of an inherited test is checked once, in the class declaring it
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<mixed>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      abstract class MiddleTestCase extends BaseTestCase {
+        /**
+         * @return list<array{string}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      final class MyTestCase extends MiddleTestCase {}
+
+      final class OtherTestCase extends MiddleTestCase {}
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                                                                     |
+      | MixedArgument   | Argument 1 of NS\BaseTestCase::testAmount cannot be mixed, expecting int provided by NS\BaseTestCase::amounts():(array<array-key, array<array-key, mixed>>) |
+      | InvalidArgument | Argument 1 of NS\MiddleTestCase::testAmount expects int, string provided by NS\MiddleTestCase::amounts():(list<list{string}>)                              |
+    And I see no other errors
+
+  Scenario: The body of an implementation inheriting a mixed @return type is checked for the inherited test
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<mixed>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /** @psalm-pure */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                                                                     |
+      | MixedArgument   | Argument 1 of NS\BaseTestCase::testAmount cannot be mixed, expecting int provided by NS\BaseTestCase::amounts():(array<array-key, array<array-key, mixed>>) |
+      | InvalidArgument | Argument 1 of NS\MyTestCase::testAmount expects int, '100' provided by NS\MyTestCase::amounts():(array{0: list{'100'}})                                     |
+    And I see no other errors
+
+  Scenario: An implementation inheriting a @return type without mixed is reported only for the contract
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return list<array{string}>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /** @psalm-pure */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      final class OtherTestCase extends BaseTestCase {
+        /** @psalm-pure */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                                   |
+      | InvalidArgument | Argument 1 of NS\BaseTestCase::testAmount expects int, string provided by NS\BaseTestCase::amounts():(list<list{string}>) |
+    And I see no other errors
+
+  Scenario: The flags of an inherited #[DataProvider] apply to the implementation
+    Given PHPUnit identifies as version "13.2.0"
+    And PHPUnit declares the DataProvider flags
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<int>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        /**
+         * @return array<array<int>>
+         * @psalm-pure
+         */
+        abstract public static function none(): array;
+
+        #[DataProvider('amounts', false)]
+        public function testUnvalidated(int $cents): void {}
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+
+        #[DataProvider('none', true, true)]
+        public function testSkipped(int $cents): void {}
+
+        #[DataProvider('none')]
+        public function testNone(int $cents): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /**
+         * @return list<array{int, int}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [[100, 1]];
+        }
+
+        /**
+         * @return array{}
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function none(): array {
+          return [];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message                                                                                                                              |
+      | TooManyArguments    | Too many arguments for NS\MyTestCase::testAmount - expecting 1 but saw 2 provided by NS\MyTestCase::amounts():(list<list{int, int}>) |
+      | InvalidDataProvider | NS\MyTestCase::none() provides no datasets for NS\MyTestCase::testNone                                                               |
+    And I see no other errors
+
+  Scenario: Datasets of an inherited test are checked when only the file of the subclass is analysed
+    Given I have the following code in "BaseTestCase.php"
+      """
+      <?php
+      namespace NS;
+
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\TestCase;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<mixed>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+      """
+    And I have the following code in "test.php"
+      """
+      <?php
+      namespace NS;
+
+      final class MyTestCase extends BaseTestCase {
+        /**
+         * @return list<array{string}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+      """
+    And I have the following code in "autoload.php"
+      """
+      <?php
+      spl_autoload_register(function(string $class) {
+          if ($class === 'NS\\BaseTestCase') {
+              /** @psalm-suppress UnresolvableInclude */
+              include __DIR__ . '/BaseTestCase.php';
+          }
+      });
+      """
+    And the config uses the autoloader "autoload.php"
+    When I run Psalm on "test.php"
+    Then I see these errors
+      | Type            | Message                                                                                                                |
+      | InvalidArgument | Argument 1 of NS\MyTestCase::testAmount expects int, string provided by NS\MyTestCase::amounts():(list<list{string}>) |
+    And I see no other errors
+
+  Scenario: An implementation with a different but still mixed @return type is not reported again
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return iterable<array<mixed>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): iterable;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /**
+         * @return array<string, array<mixed>>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return ['one' => [1]];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type          | Message                                                                                                                                                    |
+      | MixedArgument | Argument 1 of NS\BaseTestCase::testAmount cannot be mixed, expecting int provided by NS\BaseTestCase::amounts():(iterable<mixed, array<array-key, mixed>>) |
+    And I see no other errors
+
+  Scenario: The templates of a generic test case are replaced in an inherited test
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      /** @template T */
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return list<array{T}>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        /** @param T $cents */
+        #[DataProvider('amounts')]
+        public function testAmount($cents): void {}
+      }
+
+      /** @extends BaseTestCase<int> */
+      final class MyTestCase extends BaseTestCase {
+        /**
+         * @return list<array{int}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [[100]];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: The value of a dependency is passed to an inherited test with an implemented data provider
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\Depends;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<int>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        public function testCurrency(): string {
+          return 'EUR';
+        }
+
+        #[Depends('testCurrency')]
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents, string $currency): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /**
+         * @return list<array{int}>
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [[100]];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: The signature of an implemented provider is checked for a test with a dependency or in a generic test case
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+      use PHPUnit\Framework\Attributes\Depends;
+
+      /** @template T */
+      abstract class GenericTestCase extends TestCase {
+        /** @return list<array{T}> */
+        abstract public function amounts(): array;
+
+        /** @param T $cents */
+        #[DataProvider('amounts')]
+        public function testAmount($cents): void {}
+      }
+
+      /** @extends GenericTestCase<int> */
+      final class MyGenericTestCase extends GenericTestCase {
+        /** @return list<array{int}> */
+        #[\Override]
+        public function amounts(): array {
+          return [[100]];
+        }
+      }
+
+      abstract class DependingTestCase extends TestCase {
+        /** @return list<array{int}> */
+        abstract public function amounts(): array;
+
+        public function testCurrency(): string {
+          return 'EUR';
+        }
+
+        #[Depends('testCurrency')]
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents, string $currency): void {}
+      }
+
+      final class MyDependingTestCase extends DependingTestCase {
+        /** @return list<array{int}> */
+        #[\Override]
+        public function amounts(): array {
+          return [[100]];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type                | Message                                                              |
+      | InvalidDataProvider | Data provider method NS\MyGenericTestCase::amounts must be static   |
+      | InvalidDataProvider | Data provider method NS\MyDependingTestCase::amounts must be static |
+    And I see no other errors
+
+  Scenario: The datasets of a trait implementing a data provider are checked for the inherited test
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<mixed>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        /** @psalm-suppress MixedArgument */
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      trait Declared {
+        /**
+         * @return list<array{string}>
+         * @psalm-pure
+         */
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      trait Inferred {
+        /** @psalm-pure */
+        public static function amounts(): array {
+          return [['100']];
+        }
+      }
+
+      final class DeclaredTestCase extends BaseTestCase {
+        use Declared;
+      }
+
+      final class InferredTestCase extends BaseTestCase {
+        use Inferred;
+      }
+      """
+    When I run Psalm
+    Then I see these errors
+      | Type            | Message                                                                                                                     |
+      | InvalidArgument | Argument 1 of NS\DeclaredTestCase::testAmount expects int, string provided by NS\Declared::amounts():(list<list{string}>) |
+      | InvalidArgument | Argument 1 of NS\InferredTestCase::testAmount expects int, '100' provided by NS\Inferred::amounts():(array{0: list{'100'}}) |
+    And I see no other errors
+
+  Scenario: An inherited test with another provider is not reported for one empty implementation
+    Given I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<int>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        /**
+         * @return list<array{int}>
+         * @psalm-pure
+         */
+        public static function fixed(): array {
+          return [[1]];
+        }
+
+        #[DataProvider('fixed')]
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /**
+         * @return array{}
+         * @psalm-pure
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: An issue of an inherited test can be suppressed on the overriding data provider
+    Given PHPUnit identifies as version "12.2.0"
+    And I have the following code
+      """
+      use PHPUnit\Framework\Attributes\DataProvider;
+
+      abstract class BaseTestCase extends TestCase {
+        /**
+         * @return array<array<int>>
+         * @psalm-pure
+         */
+        abstract public static function amounts(): array;
+
+        #[DataProvider('amounts')]
+        public function testAmount(int $cents): void {}
+      }
+
+      final class MyTestCase extends BaseTestCase {
+        /**
+         * @return list<array{int, int}>
+         * @psalm-pure
+         * @psalm-suppress TooManyArguments
+         */
+        #[\Override]
+        public static function amounts(): array {
+          return [[100, 1]];
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
   Scenario: A test is reported when all of its providers are empty
     Given I have the following code
       """
