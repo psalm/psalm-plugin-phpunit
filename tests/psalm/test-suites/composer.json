@@ -1,0 +1,15 @@
+{
+    "autoload": {
+        "psr-4": {
+            "CliOnly\\BySuffix\\": "fixtures/CliOnly/BySuffix/src/",
+            "CliOnly\\ByPrefix\\": "fixtures/CliOnly/ByPrefix/src/",
+            "CliOnly\\Custom\\": "fixtures/CliOnly/Custom/src/",
+            "CliOnly\\WithDev\\": "fixtures/CliOnly/WithDev/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "CliOnly\\WithDev\\Tests\\": "fixtures/CliOnly/WithDev/tests/"
+        }
+    }
+}

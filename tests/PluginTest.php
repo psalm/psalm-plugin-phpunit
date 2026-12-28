@@ -6,6 +6,7 @@ namespace Psalm\PhpUnitPlugin\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psalm\PhpUnitPlugin\Plugin;
 
 /** The options of the plugin and the files it reads, which need a config or a run that no suite of tests/psalm has. */
 final class PluginTest extends TestCase
@@ -61,6 +62,11 @@ final class PluginTest extends TestCase
             [['MissingOverrideAttribute', 'Method NS\MyTestCase::setUp should have the "Override" attribute']],
             \array_map(static fn(array $issue): array => [$issue['type'], $issue['message']], $issues),
         );
+    }
+
+    public function testThePluginDeclaresItsComposerFileRead(): void
+    {
+        self::assertContains('composer.json', (new Plugin())->getFileReads()->paths);
     }
 
     public function testAnInvalidValueOfAnOptionIsRefused(): void

@@ -67,6 +67,7 @@ use Psalm\Storage\FunctionLikeParameter;
 use Psalm\Storage\MethodStorage;
 use Psalm\Type;
 
+/** @psalm-type SuitePaths = array{rules: list<array{string, string, string}>, autoload: array<string, bool>} */
 final class TestCaseHandler implements
     AfterClassLikeVisitInterface,
     AfterClassLikeAnalysisInterface,
@@ -89,7 +90,7 @@ final class TestCaseHandler implements
         TestWithJson::class => '#[TestWithJson]',
     ];
 
-    /** @var array<string, list<string>> test suite paths by base directory */
+    /** @var array<string, SuitePaths> test suite paths by base directory */
     private static array $test_suite_paths = [];
 
     /** @var array<string, array<lowercase-string, true>> extension classes by base directory */
@@ -195,7 +196,7 @@ final class TestCaseHandler implements
     private static function markTestSuitesCliOnly(Codebase $codebase): void
     {
         $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
-        if ($test_paths === []) {
+        if ($test_paths['rules'] === []) {
             return;
         }
 
@@ -282,7 +283,7 @@ final class TestCaseHandler implements
     /**
      * The directories and files of the test suites in the PHPUnit configuration PHPUnit would use.
      *
-     * @return list<string>
+     * @return SuitePaths
      *
      * @internal
      */
@@ -326,17 +327,44 @@ final class TestCaseHandler implements
         return null;
     }
 
-    /** @return list<string> */
+    /** @return array<string, bool> Composer roots, true for production code */
+    private static function autoloadPaths(string $base_dir): array
+    {
+        $file = $base_dir . '/composer.json';
+        $composer = \is_file($file) ? (array) \json_decode((string) \file_get_contents($file), true) : [];
+        $paths = [];
+        foreach (['autoload-dev', 'autoload'] as $section) {
+            $entries = \array_intersect_key(
+                (array) ($composer[$section] ?? []),
+                \array_flip(['psr-4', 'psr-0', 'classmap', 'files']),
+            );
+            \array_walk_recursive($entries, static function (mixed $path) use (&$paths, $base_dir, $section): void {
+                if (\is_string($path) && !\str_contains($path, "\0")) {
+                    $real = \realpath($base_dir . '/' . $path);
+                    if ($real !== false) {
+                        $paths[$real] = $section === 'autoload';
+                    }
+                }
+            });
+        }
+
+        // Check nested roots first so autoload-dev tests/ can sit inside a production root. Ties go to autoload.
+        \krsort($paths, \SORT_STRING);
+
+        return $paths;
+    }
+
+    /** @return SuitePaths */
     private static function readTestSuitePaths(string $base_dir): array
     {
         $nodes = self::readConfiguration($base_dir)?->xpath('/phpunit/testsuites/testsuite/directory|/phpunit/testsuites/testsuite/file');
         if (!\is_array($nodes)) {
-            return [];
+            return ['rules' => [], 'autoload' => []];
         }
 
         $paths = [];
-        foreach ($nodes as $path) {
-            $path = \trim((string) $path);
+        foreach ($nodes as $node) {
+            $path = \trim((string) $node);
             if ($path === '') {
                 continue;
             }
@@ -351,39 +379,60 @@ final class TestCaseHandler implements
                 continue;
             }
 
+            $prefix = $node->getName() === 'directory' ? (string) $node['prefix'] : '';
+            $suffix = $node->getName() === 'directory' ? (string) $node['suffix'] : '';
+            if ($prefix !== '' && $suffix === '') {
+                $suffix = 'Test.php';
+            }
+
             foreach ($matches as $match) {
                 $real_path = \realpath($match);
                 if ($real_path !== false) {
-                    $paths[] = $real_path;
+                    $paths[] = [$real_path, $prefix, $suffix];
                 }
             }
         }
 
-        return $paths;
+        return ['rules' => $paths, 'autoload' => self::autoloadPaths($base_dir)];
     }
 
     /**
-     * @param list<string> $paths
+     * @param SuitePaths $paths
      *
      * @internal
      */
     public static function isInPaths(string $file_path, array $paths): bool
     {
-        if ($paths === []) {
+        if ($paths['rules'] === []) {
             return false;
         }
 
-        $real_path = \realpath($file_path);
-        if ($real_path !== false) {
-            $file_path = $real_path;
-        }
-        foreach ($paths as $path) {
-            if ($file_path === $path || \str_starts_with($file_path, $path . \DIRECTORY_SEPARATOR)) {
+        $file_path = \realpath($file_path) ?: $file_path;
+        $name = \basename($file_path);
+        $in_suite = false;
+        foreach ($paths['rules'] as [$path, $prefix, $suffix]) {
+            if ($file_path === $path) {
                 return true;
+            }
+            if (!\str_starts_with($file_path, $path . \DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+            if (\str_starts_with($name, $prefix) && \str_ends_with($name, $suffix)) {
+                return true;
+            }
+            $in_suite = true;
+        }
+
+        // A helper in a dedicated suite need not be a file PHPUnit discovers.
+        if ($in_suite) {
+            foreach ($paths['autoload'] as $root => $production) {
+                if ($file_path === $root || \str_starts_with($file_path, $root . \DIRECTORY_SEPARATOR)) {
+                    return !$production;
+                }
             }
         }
 
-        return false;
+        return $in_suite;
     }
 
     /**

@@ -14,6 +14,11 @@
             <directory>fixtures/CliOnly/InterfaceTestSuitesExtendsInterfaceOutsideTestSuites/tests</directory>
             <directory>fixtures/CliOnly/TestCaseTestSuitesImplementsStaticMethodInterface/tests</directory>
             <directory>fixtures/Internal/TestCodeMayUseTestCodeAnotherNamespace/tests</directory>
+            <directory suffix="Test.php">fixtures/CliOnly/BySuffix/src</directory>
+            <directory prefix="Welcome">fixtures/CliOnly/ByPrefix/src</directory>
+            <directory prefix="Welcome" suffix="Spec.php">fixtures/CliOnly/Custom/src</directory>
+            <directory suffix="Test.php">fixtures/CliOnly/WithDev/tests</directory>
+            <directory suffix="Test.php">fixtures/CliOnly/Dedicated/tests</directory>
         </testsuite>
     </testsuites>
 </phpunit>

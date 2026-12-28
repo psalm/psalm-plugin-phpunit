@@ -5,6 +5,8 @@
             <directory>fixtures/Internal/LibraryCodeMayUseCodeTestSuitesMarkedApi/tests</directory>
             <directory>fixtures/Internal/TestCodeWithoutNamespaceMayUseTestCode/tests</directory>
             <directory>fixtures/Internal/LibraryCodeUsingClassNamedByTestCodeReported/tests</directory>
+            <directory suffix="Test.php">fixtures/Internal/Filtered/src</directory>
+            <directory suffix="Test.php">fixtures/Internal/Filtered/tests</directory>
         </testsuite>
     </testsuites>
 </phpunit>

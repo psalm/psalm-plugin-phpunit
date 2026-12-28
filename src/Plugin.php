@@ -39,7 +39,7 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
     #[\Override]
     public function getFileReads(?\SimpleXMLElement $config = null): PluginFileReads
     {
-        return PluginFileReads::only(['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist']);
+        return PluginFileReads::only(['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist', 'composer.json']);
     }
 
     #[\Override]
