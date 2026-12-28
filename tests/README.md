@@ -83,7 +83,8 @@ A suite is one `psalm.xml` and one Psalm run. Put the fixture in the suite that 
 | `api` | `markAllNonInternalCodeAsApi`, with dead code detection |
 
 - The version is a fake `PHPUnit\Runner\Version` in `tests/psalm/phpunit/`, loaded by the `autoloader` of the suite. The
-  stubs next to it declare attributes that an older installed PHPUnit lacks: list them under `<stubs>` of the suite.
+  stubs next to it declare attributes and methods that an older installed PHPUnit lacks: list them under `<stubs>` of the
+  suite.
 - To suppress an issue in the config for one fixture, list the file under `<issueHandlers>`.
 - A class in `default/autoloaded/` is found by the autoloader but not analysed, as when Psalm runs on a single file.
 - Unused code is only checked in a run of the whole suite: add `--whole-suite` to run one fixture of `dead-code` or `api`.

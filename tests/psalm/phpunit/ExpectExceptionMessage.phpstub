@@ -1,0 +1,10 @@
+<?php
+
+namespace PHPUnit\Framework;
+
+abstract class TestCase extends Assert implements Test, SelfDescribing
+{
+    final protected function expectExceptionMessageIs(string $message): void {}
+
+    final protected function expectExceptionMessageIsOrContains(string $message): void {}
+}

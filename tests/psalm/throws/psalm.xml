@@ -18,6 +18,10 @@
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
 
+    <stubs>
+        <file name="../phpunit/ExpectExceptionMessage.phpstub"/>
+    </stubs>
+
     <ignoreExceptions>
         <classAndDescendants name="UnderflowException"/>
     </ignoreExceptions>
