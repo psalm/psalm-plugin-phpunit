@@ -174,7 +174,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             if ($varId !== null
                 && ($assertion instanceof NotNonEmptyCountable || $assertion instanceof Empty_)
                 && $source->isCapturedByReference(\explode('[', $varId)[0])
-                && $source->getNodeTypeProvider()->getType($expr)?->hasArray()
+                && $source->getNodeTypeProvider()->getType($expr)?->isArray()
             ) {
                 continue;
             }
