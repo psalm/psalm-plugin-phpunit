@@ -1137,3 +1137,109 @@ Feature: AssertionNarrowing
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: A contradicting assertContains does not narrow the needle to the outdated items
+    Given I have the following code
+      """
+      final class Queue {
+        public string $last = '';
+        /** @var list<string> */
+        public array $names = [];
+        /** @var array<string, list<string>> */
+        public array $byUser = [];
+        /** @var array<string, int> */
+        public array $sizes = [];
+      }
+
+      final class Worker {
+        public function __construct(private readonly Queue $queue) {}
+
+        public function run(): void {
+          $this->queue->names = ['a', 'b'];
+          $this->queue->byUser = ['x' => ['a', 'b']];
+          $this->queue->sizes = ['a' => 1, 'b' => 2];
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testProperty(Queue $queue): void {
+          $worker = new Worker($queue);
+          $queue->last = 'b';
+          $queue->names = ['a'];
+          $worker->run();
+          self::assertContains($queue->last, $queue->names);
+          self::show($queue->last);
+          echo $queue->names[1];
+        }
+
+        public function testOffset(Queue $queue): void {
+          $worker = new Worker($queue);
+          $queue->last = 'b';
+          $queue->byUser = ['x' => ['a']];
+          $worker->run();
+          self::assertContains($queue->last, $queue->byUser['x']);
+          self::show($queue->last);
+        }
+
+        public function testComputed(Queue $queue): void {
+          $worker = new Worker($queue);
+          $queue->last = 'b';
+          $queue->sizes = ['a' => 1];
+          $worker->run();
+          self::assertContains($queue->last, \array_keys($queue->sizes));
+          self::show($queue->last);
+        }
+
+        /** @param 'b' $name */
+        private static function show(string $name): void {
+          echo $name;
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: assertContains narrows a needle property, also one that a call may have changed
+    Given I have the following code
+      """
+      final class Order {
+        public string $status = '';
+        /** @var list<'new'|'paid'> */
+        public array $log = [];
+      }
+
+      final class Cashier {
+        public function __construct(private readonly Order $order) {}
+
+        public function pay(): void {
+          $this->order->status = 'paid';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        /** @param list<'paid'|'done'> $allowed */
+        public function testPay(Order $order, array $allowed): void {
+          $cashier = new Cashier($order);
+          $order->status = 'new';
+          $cashier->pay();
+          self::assertContains($order->status, ['paid', 'done']);
+          $literal = $order->status;
+          $order->status = 'new';
+          $cashier->pay();
+          self::assertContains($order->status, $allowed);
+          $variable = $order->status;
+          /** @psalm-check-type-exact $literal = 'paid'|'done' */
+          /** @psalm-check-type-exact $variable = 'paid'|'done' */
+        }
+
+        public function testLog(Order $order): void {
+          self::assertContains($order->status, $order->log);
+          $status = $order->status;
+          $log = $order->log;
+          /** @psalm-check-type-exact $status = 'new'|'paid' */
+          /** @psalm-check-type-exact $log = non-empty-list<'new'|'paid'> */
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
