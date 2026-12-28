@@ -172,8 +172,9 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                 : null;
             // The next call may run the closure, which tests let collect items
             if ($varId !== null
-                && $assertion instanceof NotNonEmptyCountable
+                && ($assertion instanceof NotNonEmptyCountable || $assertion instanceof Empty_)
                 && $source->isCapturedByReference(\explode('[', $varId)[0])
+                && $source->getNodeTypeProvider()->getType($expr)?->isArray()
             ) {
                 continue;
             }
@@ -380,7 +381,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             }
         }
 
-        return [[$actual[0], $actual[1]->isArray() ? new NotNonEmptyCountable() : new Empty_(), true]];
+        return [[$actual[0], new Empty_(), true]];
     }
 
     /**
