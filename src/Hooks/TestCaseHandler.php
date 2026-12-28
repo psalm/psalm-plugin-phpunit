@@ -169,7 +169,7 @@ final class TestCaseHandler implements
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
             if ($name === 'phpunit\framework\testcase') {
                 // PHPUnit only runs from the command line, so the test cases, which extend it, do too
-                $event->markAsCliOnlyLoaded($storage);
+                $storage->cli_only_loaded = true;
                 continue;
             }
 
@@ -185,16 +185,15 @@ final class TestCaseHandler implements
             }
         }
 
-        self::markTestSuitesCliOnly($event);
+        self::markTestSuitesCliOnly($codebase);
         self::markTestCodeInternal($codebase);
     }
 
     /**
      * Only PHPUnit loads the classes and functions of the test suites.
      */
-    private static function markTestSuitesCliOnly(AfterCodebasePopulatedEvent $event): void
+    private static function markTestSuitesCliOnly(Codebase $codebase): void
     {
-        $codebase = $event->getCodebase();
         $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
         if ($test_paths === []) {
             return;
@@ -208,12 +207,12 @@ final class TestCaseHandler implements
             }
 
             foreach ($file_storage->functions as $function_storage) {
-                $event->markAsCliOnlyLoaded($function_storage);
+                $function_storage->cli_only_loaded = true;
             }
 
             foreach ($file_storage->classlikes_in_file as $class_name) {
                 if ($codebase->classlike_storage_provider->has($class_name)) {
-                    $event->markAsCliOnlyLoaded($codebase->classlike_storage_provider->get($class_name));
+                    $codebase->classlike_storage_provider->get($class_name)->cli_only_loaded = true;
                 }
             }
         }
