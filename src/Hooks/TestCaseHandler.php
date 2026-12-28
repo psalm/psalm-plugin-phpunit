@@ -212,6 +212,7 @@ final class TestCaseHandler implements
 
         $test_classes = [];
         $namespaces = [];
+        $global_files = [];
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
             $file_path = $storage->location?->file_path;
             // code marked @api is meant for the users of the project, even in a test suite
@@ -233,6 +234,7 @@ final class TestCaseHandler implements
             // Psalm can't make code of the global namespace internal
             $namespace = \strstr($storage->name, '\\', true);
             if ($namespace === false || $namespace === '') {
+                $global_files[$file_path] = true;
                 continue;
             }
 
@@ -240,10 +242,25 @@ final class TestCaseHandler implements
             $test_classes[] = $storage;
         }
 
+        // Psalm's internal list can't name the global namespace, so the classes that test code without a namespace names
+        // get the list that matches every caller. Without a list they would be a part of the API (dead code detection)
+        $global_classes = [];
+        foreach ($codebase->file_storage_provider->getAll() as $file_storage) {
+            $file_namespaces = \array_column($file_storage->namespace_aliases, 'namespace');
+            if (isset($global_files[$file_storage->file_path])
+                || (($file_namespaces === [] || \in_array('', $file_namespaces, true))
+                    && self::isInPaths($file_storage->file_path, $test_paths))
+            ) {
+                $global_classes += $file_storage->referenced_classlikes
+                    + $file_storage->required_classes
+                    + $file_storage->required_interfaces;
+            }
+        }
+
         // test code may use the test code of every other namespace
         $namespaces = \array_values($namespaces);
         foreach ($test_classes as $storage) {
-            $storage->internal = $namespaces;
+            $storage->internal = isset($global_classes[\strtolower($storage->name)]) ? ['\\'] : $namespaces;
         }
     }
 

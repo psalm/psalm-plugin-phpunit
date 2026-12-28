@@ -2,6 +2,7 @@
     <testsuites>
         <testsuite name="unit">
             <directory>fixtures/DeadCode/CodeTestSuitesIsntPartAPILibrary/tests</directory>
+            <directory>fixtures/DeadCode/TestCodeNamedWithoutNamespaceIsntPartAPILibrary/tests</directory>
             <file>fixtures/DeadCode/FilesWildcardDirectoriesTestSuitesPhpunitXmlDistArent/support/Helper.php</file>
             <directory>fixtures/DeadCode/FilesWildcardDirectoriesTestSuitesPhpunitXmlDistArent/modules/*/tests</directory>
         </testsuite>
