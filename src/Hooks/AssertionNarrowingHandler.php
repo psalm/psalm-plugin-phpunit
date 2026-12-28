@@ -2,6 +2,7 @@
 
 namespace Psalm\PhpUnitPlugin\Hooks;
 
+use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrayDimFetch;
@@ -11,6 +12,7 @@ use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticPropertyFetch;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\NodeFinder;
 use Psalm\Codebase;
 use Psalm\Context;
 use Psalm\Internal\Analyzer\Statements\Expression\ExpressionIdentifier;
@@ -36,6 +38,7 @@ use Psalm\Storage\Assertion\IsGreaterThanOrEqualTo;
 use Psalm\Storage\Assertion\IsLessThan;
 use Psalm\Storage\Assertion\IsLessThanOrEqualTo;
 use Psalm\Storage\Assertion\IsNotIdentical;
+use Psalm\Storage\Assertion\IsType;
 use Psalm\Storage\Assertion\NonEmptyCountable;
 use Psalm\Storage\Assertion\NotNonEmptyCountable;
 use Psalm\Type;
@@ -162,52 +165,73 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     ): void {
         $context = $event->getContext();
         $newTypes = [];
-        $properties = [];
+        $outdated = null;
         foreach ($assertions as [$expr, $assertion, $nullPasses]) {
             $varId = self::hasKnownOffsets($expr, $nullPasses, $source)
                 ? self::varId($expr, $context->self, $source)
                 : null;
             if ($varId !== null) {
                 $newTypes[$varId][] = [$assertion];
-                // The key assertions assert on the array
-                $expr = $expr instanceof VirtualArrayDimFetch ? $expr->var : $expr;
-                if ($expr instanceof PropertyFetch || $expr instanceof StaticPropertyFetch) {
-                    $properties[(string) self::varId($expr, $context->self, $source)] = $expr;
-                }
             }
+
+            // If both operands read properties, either may have changed: narrow only the haystack, which comes first
+            $outdated ??= (new NodeFinder())->findFirst(
+                $expr,
+                static fn(Node $node): bool => $node instanceof PropertyFetch
+                    || $node instanceof NullsafePropertyFetch
+                    || $node instanceof StaticPropertyFetch,
+            ) === null ? null : [$expr, $varId, $assertion];
         }
 
-        if ($newTypes === [] || self::reconcile($newTypes, $context, $context, $source)) {
+        if ($newTypes === [] || self::reconcile($newTypes, $context, $context, $source) || $outdated === null) {
             return;
         }
 
         // The assertion always fails for the known type. A call may have changed the property where Psalm can't see it:
         // narrow what a new read of the property gives. If that fails too, a docblock is wrong: keep the known type.
-        // Also keep it for a union, as the test may have excluded some of its types before.
-        $declared = clone $context;
-        foreach ($properties as $propertyId => $property) {
-            $known = $context->vars_in_scope[$propertyId] ?? null;
-            if ($known === null) {
-                return;
-            }
-
-            $declared->remove($propertyId);
-            IssueBuffer::startRecording();
-            ExpressionAnalyzer::analyze($source, clone $property, $declared);
-            IssueBuffer::clearRecordingLevel();
-            IssueBuffer::stopRecording();
-
-            $builder = ($declared->vars_in_scope[$propertyId] ?? $known)->getBuilder();
-            foreach (['null', 'false'] as $type) {
-                if (!$known->hasType($type)) {
-                    $builder->removeType($type);
-                }
-            }
-            if (!$builder->isSingleAtomic()) {
-                return;
-            }
-            $declared->vars_in_scope[$propertyId] = $builder->freeze();
+        [$property, $varId, $assertion] = $outdated;
+        // The key assertions assert on the array
+        $property = $property instanceof VirtualArrayDimFetch ? $property->var : $property;
+        if ($varId === null || (!$property instanceof PropertyFetch && !$property instanceof StaticPropertyFetch)) {
+            return;
         }
+
+        $propertyId = (string) self::varId($property, $context->self, $source);
+        $known = $context->vars_in_scope[$propertyId] ?? null;
+        if ($known === null) {
+            return;
+        }
+
+        $declared = clone $context;
+        $declared->remove($propertyId);
+        // Removing the property detaches it from its references: later writes through them would be missed
+        if ($declared->references_in_scope !== $context->references_in_scope) {
+            return;
+        }
+
+        IssueBuffer::startRecording();
+        ExpressionAnalyzer::analyze($source, clone $property, $declared);
+        IssueBuffer::clearRecordingLevel();
+        IssueBuffer::stopRecording();
+
+        $builder = ($declared->vars_in_scope[$propertyId] ?? $known)->getBuilder();
+        foreach (['null', 'false'] as $type) {
+            if (!$known->hasType($type)) {
+                $builder->removeType($type);
+            }
+        }
+
+        $newTypes = [];
+        if ($known->isArray() && !$builder->isArray()) {
+            // An array whose items changed is still an array. A declared array needs no assertion, which
+            // would turn a class-string-map into never.
+            $newTypes[$propertyId][] = [new IsType(new TArray([Type::getArrayKey(), Type::getMixed()]))];
+        } elseif (!$builder->isSingleAtomic()) {
+            // The test may have excluded some of the types before
+            return;
+        }
+        $newTypes[$varId][] = [$assertion];
+        $declared->vars_in_scope[$propertyId] = $builder->freeze();
 
         self::reconcile($newTypes, $declared, $context, $source);
     }
