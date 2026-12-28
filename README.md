@@ -191,7 +191,7 @@ public function itWorks(): void {}
 
 ### Parent calls in hooks
 
-When a base test case declares `setUp()`, `tearDown()` or another fixture hook, overrides must call `parent::`, or they are a `MissingParentCall`.
+When a base test case declares `setUp()`, `tearDown()` or another fixture hook, overrides must call `parent::`, or they are a `MissingParentCall`. The call may be in a helper method or in an aliased trait method.
 
 ```php
 final class OrderTest extends DatabaseTestCase
