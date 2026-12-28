@@ -166,33 +166,18 @@ final class TestCaseHandler implements
             $codebase->config->ignored_exceptions_and_descendants_in_global_scope[$exception] = true;
         }
 
-        $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
             if ($name === 'phpunit\framework\testcase') {
-                // The static hooks test cases override (setUpBeforeClass()...) only run from the command line too
-                $storage->cli_only = true;
+                // PHPUnit only runs from the command line, so the test cases, which extend it, do too
+                $storage->cli_only_loaded = true;
                 continue;
             }
 
-            // The test cases implementing an interface of the test suites only run from the command line, so its
-            // methods do too. Its other implementers aren't affected, and @api code is meant for the users.
-            if ($storage->is_interface) {
-                if (!$storage->public_api
-                    && $storage->location !== null
-                    && self::isInPaths($storage->location->file_path, $test_paths)
-                ) {
-                    $storage->cli_only = true;
-                }
-
+            if ($storage->is_interface || !$codebase->classExtends($name, 'PHPUnit\Framework\TestCase')) {
                 continue;
             }
 
-            if (!$codebase->classExtends($name, 'PHPUnit\Framework\TestCase')) {
-                continue;
-            }
-
-            // PHPUnit only runs from the command line. Psalm reads the flag from the class whose method is analysed
-            // (or that uses the trait), not from its parents, so every test case gets it.
+            // Other code calling a test case is reported
             $storage->cli_only = true;
 
             if (self::hasInitializers($codebase, $storage)) {
@@ -200,7 +185,37 @@ final class TestCaseHandler implements
             }
         }
 
+        self::markTestSuitesCliOnly($codebase);
         self::markTestCodeInternal($codebase);
+    }
+
+    /**
+     * Only PHPUnit loads the classes and functions of the test suites.
+     */
+    private static function markTestSuitesCliOnly(Codebase $codebase): void
+    {
+        $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
+        if ($test_paths === []) {
+            return;
+        }
+
+        foreach ($codebase->file_storage_provider->getAll() as $file_storage) {
+            if (!$codebase->config->isInProjectDirs($file_storage->file_path)
+                || !self::isInPaths($file_storage->file_path, $test_paths)
+            ) {
+                continue;
+            }
+
+            foreach ($file_storage->functions as $function_storage) {
+                $function_storage->cli_only_loaded = true;
+            }
+
+            foreach ($file_storage->classlikes_in_file as $class_name) {
+                if ($codebase->classlike_storage_provider->has($class_name)) {
+                    $codebase->classlike_storage_provider->get($class_name)->cli_only_loaded = true;
+                }
+            }
+        }
     }
 
     /**
