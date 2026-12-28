@@ -120,6 +120,7 @@ The code of the test suites of `phpunit.xml` and the test cases are [internal](h
 namespace Lib;
 
 new \Tests\Helper(); // InternalClass, if tests/ is a test suite
+new \Tests\Database(); // no issue, if test code without a namespace (tests/bootstrap.php) names the class too
 ```
 
 ```php
