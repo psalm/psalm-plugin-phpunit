@@ -204,6 +204,11 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
 
         $declared = clone $context;
         $declared->remove($propertyId);
+        // Removing the property detaches it from its references: later writes through them would be missed
+        if ($declared->references_in_scope !== $context->references_in_scope) {
+            return;
+        }
+
         IssueBuffer::startRecording();
         ExpressionAnalyzer::analyze($source, clone $property, $declared);
         IssueBuffer::clearRecordingLevel();
