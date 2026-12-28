@@ -170,6 +170,14 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             $varId = self::hasKnownOffsets($expr, $nullPasses, $source)
                 ? self::varId($expr, $context->self, $source)
                 : null;
+            // The next call may run the closure, which tests let collect items
+            if ($varId !== null
+                && $assertion instanceof NotNonEmptyCountable
+                && $source->isCapturedByReference(\explode('[', $varId)[0])
+            ) {
+                continue;
+            }
+
             if ($varId !== null) {
                 $newTypes[$varId][] = [$assertion];
             }
@@ -372,7 +380,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             }
         }
 
-        return [[$actual[0], new Empty_(), true]];
+        return [[$actual[0], $actual[1]->isArray() ? new NotNonEmptyCountable() : new Empty_(), true]];
     }
 
     /**
