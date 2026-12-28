@@ -7,25 +7,14 @@ namespace Psalm\PhpUnitPlugin\Hooks;
 use function count;
 
 use PhpParser\Node;
-use PhpParser\Node\Attribute;
-use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Expr;
-use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\Node\Expr\Yield_;
-use PhpParser\Node\Expr\YieldFrom;
-use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Return_;
-use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitor;
-use PhpParser\NodeVisitorAbstract;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\AfterClass;
 use PHPUnit\Framework\Attributes\Before;
@@ -41,25 +30,29 @@ use PHPUnit\Framework\Attributes\DependsUsingShallowClone;
 use PHPUnit\Framework\Attributes\PostCondition;
 use PHPUnit\Framework\Attributes\PreCondition;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\TestWithJson;
 use Psalm\Aliases;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Internal\Analyzer\ClassLikeAnalyzer;
+use Psalm\Internal\FileManipulation\FileManipulationBuffer;
 use Psalm\Internal\MethodIdentifier;
-use Psalm\Internal\Type\Comparator\TypeComparisonResult;
-use Psalm\Internal\Type\Comparator\UnionTypeComparator;
-use Psalm\Internal\Type\TemplateResult;
-use Psalm\Internal\Type\TypeExpander;
 use Psalm\Issue;
 use Psalm\IssueBuffer;
-use Psalm\PhpUnitPlugin\Dataset\DatasetBinding;
-use Psalm\PhpUnitPlugin\Dataset\TemplateInference;
-use Psalm\PhpUnitPlugin\DocblockSpecials;
+use Psalm\PhpUnitPlugin\Dataset\DatasetChecker;
+use Psalm\PhpUnitPlugin\Dataset\PositionalAfterNamed;
+use Psalm\PhpUnitPlugin\Dataset\ProvidedDatasets;
+use Psalm\PhpUnitPlugin\Dataset\ProviderType;
+use Psalm\PhpUnitPlugin\Dataset\TestWithDatasets;
+use Psalm\PhpUnitPlugin\Fix\DataProviderFix;
+use Psalm\PhpUnitPlugin\Issue\IgnoredTestWith;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
-use Psalm\PhpUnitPlugin\Issue\InvalidPhpUnitAnnotation;
-use Psalm\PhpUnitPlugin\PhpUnitVersion;
-use Psalm\PhpUnitPlugin\Suppressions;
-use Psalm\PhpUnitPlugin\TestSuitePath;
+use Psalm\PhpUnitPlugin\Issue\Suppressions;
+use Psalm\PhpUnitPlugin\PhpUnit\DocblockSpecials;
+use Psalm\PhpUnitPlugin\PhpUnit\PhpUnitAttribute;
+use Psalm\PhpUnitPlugin\PhpUnit\PhpUnitVersion;
+use Psalm\PhpUnitPlugin\PhpUnit\TestMethod;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\AfterClassLikeVisitInterface;
 use Psalm\Plugin\EventHandler\AfterCodebasePopulatedInterface;
@@ -73,7 +66,6 @@ use Psalm\Storage\ClassLikeStorage;
 use Psalm\Storage\FunctionLikeParameter;
 use Psalm\Storage\MethodStorage;
 use Psalm\Type;
-use Psalm\Type\Atomic\TNull;
 
 final class TestCaseHandler implements
     AfterClassLikeVisitInterface,
@@ -81,7 +73,7 @@ final class TestCaseHandler implements
     AfterCodebasePopulatedInterface,
     AfterMethodCallAnalysisInterface
 {
-    /** @var array<class-string, bool> attribute class => whether it names the target class explicitly */
+    /** @var array<string, bool> attribute class => whether it names the target class explicitly */
     private const DEPENDS_ATTRIBUTES = [
         Depends::class => false,
         DependsUsingDeepClone::class => false,
@@ -91,17 +83,30 @@ final class TestCaseHandler implements
         DependsExternalUsingShallowClone::class => true,
     ];
 
-    /** @var array<string, list<TestSuitePath>> test suite paths by base directory */
+    /** @var array<string, string> attribute class => how issues name it */
+    private const TEST_WITH_ATTRIBUTES = [
+        TestWith::class => '#[TestWith]',
+        TestWithJson::class => '#[TestWithJson]',
+    ];
+
+    /** @var array<string, list<string>> test suite paths by base directory */
     private static array $test_suite_paths = [];
 
-    private const PHPUNIT_DEFAULT_TEST_FILE_SUFFIX = 'Test.php';
+    /** @var array<string, array<lowercase-string, true>> extension classes by base directory */
+    private static array $extension_classes = [];
 
     private const DATA_PROVIDER_CLOSURE = 'PHPUnit\\Framework\\Attributes\\DataProviderClosure';
+
+    /** Named by string, as not every supported PHPUnit version has them */
+    private const TEST_DOX_FORMATTER = 'PHPUnit\\Framework\\Attributes\\TestDoxFormatter';
+    private const TEST_DOX_FORMATTER_EXTERNAL = 'PHPUnit\\Framework\\Attributes\\TestDoxFormatterExternal';
 
     private const EXPECT_EXCEPTION_METHODS = [
         'phpunit\\framework\\testcase::expectexception' => true,
         'phpunit\\framework\\testcase::expectexceptioncode' => true,
         'phpunit\\framework\\testcase::expectexceptionmessage' => true,
+        'phpunit\\framework\\testcase::expectexceptionmessageis' => true,
+        'phpunit\\framework\\testcase::expectexceptionmessageisorcontains' => true,
         'phpunit\\framework\\testcase::expectexceptionmessagematches' => true,
         'phpunit\\framework\\testcase::expectexceptionobject' => true,
     ];
@@ -161,33 +166,18 @@ final class TestCaseHandler implements
             $codebase->config->ignored_exceptions_and_descendants_in_global_scope[$exception] = true;
         }
 
-        $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
             if ($name === 'phpunit\framework\testcase') {
-                // The hooks test cases override (setUp(), tearDown()...) only run from the command line too
-                $storage->cli_only = true;
+                // PHPUnit only runs from the command line, so the test cases, which extend it, do too
+                $storage->cli_only_loaded = true;
                 continue;
             }
 
-            // The test cases implementing an interface of the test suites only run from the command line, so its
-            // methods do too. Its other implementers aren't affected, and @api code is meant for the users.
-            if ($storage->is_interface) {
-                if (!$storage->public_api
-                    && $storage->location !== null
-                    && self::isInPaths($storage->location->file_path, $test_paths)
-                ) {
-                    $storage->cli_only = true;
-                }
-
+            if ($storage->is_interface || !$codebase->classExtends($name, 'PHPUnit\Framework\TestCase')) {
                 continue;
             }
 
-            if (!$codebase->classExtends($name, 'PHPUnit\Framework\TestCase')) {
-                continue;
-            }
-
-            // PHPUnit only runs from the command line. Psalm reads the flag from the class whose method is analysed
-            // (or that uses the trait), not from its parents, so every test case gets it.
+            // Other code calling a test case is reported
             $storage->cli_only = true;
 
             if (self::hasInitializers($codebase, $storage)) {
@@ -195,7 +185,37 @@ final class TestCaseHandler implements
             }
         }
 
+        self::markTestSuitesCliOnly($codebase);
         self::markTestCodeInternal($codebase);
+    }
+
+    /**
+     * Only PHPUnit loads the classes and functions of the test suites.
+     */
+    private static function markTestSuitesCliOnly(Codebase $codebase): void
+    {
+        $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
+        if ($test_paths === []) {
+            return;
+        }
+
+        foreach ($codebase->file_storage_provider->getAll() as $file_storage) {
+            if (!$codebase->config->isInProjectDirs($file_storage->file_path)
+                || !self::isInPaths($file_storage->file_path, $test_paths)
+            ) {
+                continue;
+            }
+
+            foreach ($file_storage->functions as $function_storage) {
+                $function_storage->cli_only_loaded = true;
+            }
+
+            foreach ($file_storage->classlikes_in_file as $class_name) {
+                if ($codebase->classlike_storage_provider->has($class_name)) {
+                    $codebase->classlike_storage_provider->get($class_name)->cli_only_loaded = true;
+                }
+            }
+        }
     }
 
     /**
@@ -207,6 +227,7 @@ final class TestCaseHandler implements
 
         $test_classes = [];
         $namespaces = [];
+        $global_files = [];
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
             $file_path = $storage->location?->file_path;
             // code marked @api is meant for the users of the project, even in a test suite
@@ -228,6 +249,7 @@ final class TestCaseHandler implements
             // Psalm can't make code of the global namespace internal
             $namespace = \strstr($storage->name, '\\', true);
             if ($namespace === false || $namespace === '') {
+                $global_files[$file_path] = true;
                 continue;
             }
 
@@ -235,17 +257,32 @@ final class TestCaseHandler implements
             $test_classes[] = $storage;
         }
 
+        // Psalm's internal list can't name the global namespace, so the classes that test code without a namespace names
+        // get the list that matches every caller. Without a list they would be a part of the API (dead code detection)
+        $global_classes = [];
+        foreach ($codebase->file_storage_provider->getAll() as $file_storage) {
+            $file_namespaces = \array_column($file_storage->namespace_aliases, 'namespace');
+            if (isset($global_files[$file_storage->file_path])
+                || (($file_namespaces === [] || \in_array('', $file_namespaces, true))
+                    && self::isInPaths($file_storage->file_path, $test_paths))
+            ) {
+                $global_classes += $file_storage->referenced_classlikes
+                    + $file_storage->required_classes
+                    + $file_storage->required_interfaces;
+            }
+        }
+
         // test code may use the test code of every other namespace
         $namespaces = \array_values($namespaces);
         foreach ($test_classes as $storage) {
-            $storage->internal = $namespaces;
+            $storage->internal = isset($global_classes[\strtolower($storage->name)]) ? ['\\'] : $namespaces;
         }
     }
 
     /**
      * The directories and files of the test suites in the PHPUnit configuration PHPUnit would use.
      *
-     * @return list<TestSuitePath>
+     * @return list<string>
      *
      * @internal
      */
@@ -254,30 +291,52 @@ final class TestCaseHandler implements
         return self::$test_suite_paths[$base_dir] ??= self::readTestSuitePaths($base_dir);
     }
 
-    /** @return list<TestSuitePath> */
-    private static function readTestSuitePaths(string $base_dir): array
+    /**
+     * The extensions in the PHPUnit configuration PHPUnit would use, which it creates itself.
+     *
+     * @return array<lowercase-string, true>
+     *
+     * @internal
+     */
+    public static function getExtensionClasses(string $base_dir): array
     {
-        $config = false;
+        if (!isset(self::$extension_classes[$base_dir])) {
+            $classes = [];
+            $nodes = self::readConfiguration($base_dir)?->xpath('/phpunit/extensions/bootstrap/@class');
+            foreach (\is_array($nodes) ? $nodes : [] as $class) {
+                $classes[\strtolower(\ltrim((string) $class, '\\'))] = true;
+            }
+            self::$extension_classes[$base_dir] = $classes;
+        }
+
+        return self::$extension_classes[$base_dir];
+    }
+
+    private static function readConfiguration(string $base_dir): ?\SimpleXMLElement
+    {
         foreach (['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'] as $file_name) {
             $config_path = $base_dir . \DIRECTORY_SEPARATOR . $file_name;
             if (\is_file($config_path)) {
                 $config = @\simplexml_load_file($config_path);
-                break;
+
+                return $config === false ? null : $config;
             }
         }
 
-        if ($config === false) {
-            return [];
-        }
+        return null;
+    }
 
-        $nodes = $config->xpath('/phpunit/testsuites/testsuite/directory|/phpunit/testsuites/testsuite/file');
+    /** @return list<string> */
+    private static function readTestSuitePaths(string $base_dir): array
+    {
+        $nodes = self::readConfiguration($base_dir)?->xpath('/phpunit/testsuites/testsuite/directory|/phpunit/testsuites/testsuite/file');
         if (!\is_array($nodes)) {
             return [];
         }
 
         $paths = [];
-        foreach ($nodes as $node) {
-            $path = \trim((string) $node);
+        foreach ($nodes as $path) {
+            $path = \trim((string) $path);
             if ($path === '') {
                 continue;
             }
@@ -295,9 +354,7 @@ final class TestCaseHandler implements
             foreach ($matches as $match) {
                 $real_path = \realpath($match);
                 if ($real_path !== false) {
-                    $paths[] = $node->getName() === 'directory'
-                        ? self::testSuiteDirectory($real_path, $node)
-                        : TestSuitePath::file($real_path);
+                    $paths[] = $real_path;
                 }
             }
         }
@@ -306,26 +363,7 @@ final class TestCaseHandler implements
     }
 
     /**
-     * A directory naming no prefix or suffix counts whole, as kept for the test suites with their fixtures and helpers,
-     * though PHPUnit only runs its files ending in Test.php.
-     */
-    private static function testSuiteDirectory(string $path, \SimpleXMLElement $directory): TestSuitePath
-    {
-        $prefix = (string) $directory['prefix'];
-        $suffix = (string) $directory['suffix'];
-        if ($prefix === '' && $suffix === '') {
-            return TestSuitePath::wholeDirectory($path);
-        }
-
-        return TestSuitePath::directoryOfFilesNamed(
-            $path,
-            $prefix,
-            $suffix === '' ? self::PHPUNIT_DEFAULT_TEST_FILE_SUFFIX : $suffix,
-        );
-    }
-
-    /**
-     * @param list<TestSuitePath> $paths
+     * @param list<string> $paths
      *
      * @internal
      */
@@ -340,7 +378,7 @@ final class TestCaseHandler implements
             $file_path = $real_path;
         }
         foreach ($paths as $path) {
-            if ($path->contains($file_path)) {
+            if ($file_path === $path || \str_starts_with($file_path, $path . \DIRECTORY_SEPARATOR)) {
                 return true;
             }
         }
@@ -408,7 +446,7 @@ final class TestCaseHandler implements
             }
             $with_metadata[$method->name->toLowerString()] = true;
 
-            $providers = self::getDataProviders($method, $aliases, $aliases, $class_storage);
+            $providers = self::getDataProviders($method, $aliases, $class_storage);
             foreach ($providers as $provider) {
                 if ($provider['class'] === null) {
                     continue;
@@ -420,20 +458,20 @@ final class TestCaseHandler implements
             $method_storage = $class_storage->methods[\strtolower($method->name->name)] ?? null;
             if (
                 $method_storage === null
-                || $providers === []
+                || ($providers === [] && !TestWithDatasets::isUsedBy($method_storage))
                 || \count($providers) < self::countProviderAttributes($method, $aliases)
             ) {
                 continue;
             }
 
-            $test_specials = self::getSpecials($method, $aliases);
             $method_storage->custom_metadata[DataProviderNarrowingHandler::METADATA_KEY] = [
                 // the test's own class is resolved at analysis, where a trait method has the class that uses it
+                // and metadata cannot hold null
                 'providers' => \array_map(
-                    static fn(array $provider): array => [$provider['class'] ?? '', $provider['method']],
+                    static fn(array $provider): array => ['class' => $provider['class'] ?? ''] + $provider,
                     $providers,
                 ),
-                'test' => isset($test_specials['test']),
+                'test' => PhpUnitAttribute::of($method, $aliases, Test::class) !== [],
                 'depends' => self::getDependencyTargets($method, $aliases, $class_storage) !== [],
             ];
         }
@@ -467,49 +505,18 @@ final class TestCaseHandler implements
             return null;
         }
 
-        $class_location = new CodeLocation($statements_source, $class_node);
-        self::reportMalformedTags(
-            $class_node,
-            $class_location,
-            Suppressions::of($class_location, [], $class_storage, $statements_source),
-        );
-
-        // PHPUnit merges the class docblocks of the traits used directly by the test case, not of nested ones
-        foreach ($class_storage->used_traits as $trait_name) {
-            $trait_storage = $codebase->classlike_storage_provider->get($trait_name);
-            if (!$trait_storage->location) {
-                continue;
-            }
-
-            $trait_location = $trait_storage->stmt_location ?? $trait_storage->location;
-            self::reportMalformedTags(
-                $codebase->classlikes->getTraitNode($trait_name),
-                $trait_location,
-                Suppressions::of(
-                    $trait_location,
-                    $trait_storage->suppressed_issues,
-                    $class_storage,
-                    $statements_source,
-                ),
-            );
-        }
-
         $methods_with_metadata = [];
         foreach ($class_storage->declaring_method_ids as $method_name_lc => $declaring_method_id) {
             $declaring_method_class = $declaring_method_id->fq_class_name;
             $declaring_method_name = $declaring_method_id->method_name;
-            if (!\array_key_exists($declaring_method_class, $methods_with_metadata)) {
-                $methods_with_metadata[$declaring_method_class] = self::methodsWithMetadata(
-                    $codebase->classlike_storage_provider->get($declaring_method_class),
-                );
-            }
-            $with_metadata = $methods_with_metadata[$declaring_method_class];
+            $with_metadata = $methods_with_metadata[$declaring_method_class] ??= self::methodsWithMetadata(
+                $codebase->classlike_storage_provider->get($declaring_method_class),
+            );
 
             // PHPUnit runs the methods the test case names test*, a trait alias included. Of the others it only reads
             // the metadata of their declaration.
             if (
-                $with_metadata !== null
-                && !isset($with_metadata[$declaring_method_name])
+                !isset($with_metadata[$declaring_method_name])
                 && !\str_starts_with($method_name_lc, 'test')
             ) {
                 continue;
@@ -523,15 +530,15 @@ final class TestCaseHandler implements
 
             // The class declaring an inherited test does not see the providers its descendants implement
             if (!$declaring_class_storage->is_trait && $declaring_class_storage->name !== $class_storage->name) {
-                if (self::isPublicMethod($codebase, $class_storage, $method_storage, $method_name_lc)) {
-                    self::checkInheritedTestProviders(
-                        $codebase,
-                        $statements_source,
-                        $class_storage,
-                        $method_name_lc,
-                        $method_storage,
-                    );
-                }
+                self::checkInheritedTestProviders(
+                    $codebase,
+                    $statements_source,
+                    $class_node,
+                    $class_storage,
+                    $method_name_lc,
+                    $method_storage,
+                    $declaring_class_storage,
+                );
                 continue;
             }
 
@@ -547,7 +554,6 @@ final class TestCaseHandler implements
 
             // Use the declaring class's aliases so trait-declared attributes resolve via the trait's imports.
             $method_aliases = $declaring_class_storage->aliases ?? $aliases;
-            $specials = self::getSpecials($stmt_method, $method_aliases);
 
             $test_suppressions = Suppressions::of(
                 $method_storage->location,
@@ -556,11 +562,14 @@ final class TestCaseHandler implements
                 $statements_source,
             );
 
-            self::reportMalformedTags($stmt_method, $method_storage->location, $test_suppressions);
-
-            $is_test = (0 === strpos($method_name_lc, 'test') || isset($specials['test']))
-                && self::isPublicMethod($codebase, $class_storage, $method_storage, $method_name_lc);
-            if ($is_test || self::isHook($specials, $method_storage)) {
+            $is_test = TestMethod::isTest(
+                $codebase,
+                $class_storage,
+                $method_storage,
+                $method_name_lc,
+                PhpUnitAttribute::of($stmt_method, $method_aliases, Test::class) !== [],
+            );
+            if ($is_test || self::isHook($stmt_method, $method_aliases, $method_storage)) {
                 $codebase->methodExists(
                     (string) $declaring_method_id,
                     calling_method_id: 'PHPUnit\Framework\TestSuite::run',
@@ -571,627 +580,331 @@ final class TestCaseHandler implements
                 continue;
             }
 
-            $providers = self::getDataProviders($stmt_method, $method_aliases, $aliases, $class_storage);
+            self::useTestDoxFormatters(
+                $codebase,
+                $stmt_method,
+                $method_aliases,
+                $class_storage,
+                (string) $declaring_method_id,
+                $method_storage->location,
+            );
+
+            $providers = self::getDataProviders($stmt_method, $method_aliases, $class_storage);
             $closure_providers = self::getClosureProviders($stmt_method, $method_aliases);
-            if ($providers === [] && $closure_providers === []) {
+            $provider_attributes = self::countProviderAttributes($stmt_method, $method_aliases);
+            // PHPUnit ignores #[TestWith] next to any data provider
+            if ($provider_attributes > 0) {
+                self::reportIgnoredTestWith($stmt_method, $method_aliases, $method_storage->location, $test_suppressions);
+            }
+            $test_with = $provider_attributes === 0
+                ? self::getTestWithDatasets($codebase, $stmt_method, $method_aliases, $method_storage)
+                : [];
+            if ($providers === [] && $closure_providers === [] && $test_with === []) {
                 continue;
             }
 
-            $method_name = $codebase->getCasedMethodId($class_storage->name . '::' . $method_name_lc);
-
-            $dependency_values = self::countDependencyValues(
+            self::checkProviders(
                 $codebase,
-                $stmt_method,
-                $method_aliases,
-                $class_storage,
-            );
-            $appends_dependency_value = self::appendsDependencyValue(
-                $codebase,
+                $statements_source,
                 $class_node,
                 $class_storage,
-                $stmt_method,
-                $method_aliases,
-            );
-
-            /**
-             * @var list<array{
-             *     name: string,
-             *     type: Type\Union,
-             *     location: CodeLocation,
-             *     return_type_location: CodeLocation,
-             *     return_type_suppressions: array<array-key, string>,
-             *     hint: string
-             * }> $provided_types
-             */
-            $provided_types = [];
-            foreach ($providers as $provider) {
-                $provider_docblock_location = $method_storage->location->setCommentLine($provider['line']);
-
-                if ($provider['class'] !== null) {
-                    $fq_class_name = $provider['class'];
-
-                    if (!$codebase->classOrInterfaceExists($fq_class_name, $provider_docblock_location)) {
-                        // Psalm reports the missing class of an attribute argument itself
-                        if (!$provider['external']) {
-                            IssueBuffer::accepts(new Issue\UndefinedClass(
-                                'Class ' . $fq_class_name . ' does not exist',
-                                $provider_docblock_location,
-                                $fq_class_name,
-                            ), $test_suppressions);
-                        }
-                        continue;
-                    }
-                    $apparent_provider_method_name = $fq_class_name . '::' . $provider['method'];
-                } else {
-                    $apparent_provider_method_name = $class_storage->name . '::' . $provider['method'];
-                }
-
-                // getDeclaringMethodId() would truncate "Class::A::b" to "Class::A", so never look such a name up
-                $provider_method_id = \str_contains($provider['method'], '::')
-                    ? null
-                    : $codebase->getDeclaringMethodId($apparent_provider_method_name);
-
-                if (null === $provider_method_id) {
-                    IssueBuffer::accepts(new Issue\UndefinedMethod(
-                        'Provider method ' . $apparent_provider_method_name . ' is not defined',
-                        $provider_docblock_location,
-                        $apparent_provider_method_name,
-                    ), $test_suppressions);
-                    continue;
-                }
-
-                // methodExists also can mark methods as used (weird, but handy)
-                $provider_method_exists = $codebase->methodExists(
-                    $provider_method_id,
-                    calling_method_id: (string) $declaring_method_id,
-                    code_location: $provider_docblock_location,
-                );
-
-                if (!$provider_method_exists) {
-                    IssueBuffer::accepts(new Issue\UndefinedMethod(
-                        'Provider method ' . $apparent_provider_method_name . ' is not defined',
-                        $provider_docblock_location,
-                        $apparent_provider_method_name,
-                    ), $test_suppressions);
-                    continue;
-                }
-
-                $provider_id = MethodIdentifier::wrap($provider_method_id);
-                $provider_method_storage = $codebase->methods->getStorage($provider_id);
-                $provider_class_storage = $codebase->classlike_storage_provider->get($provider_id->fq_class_name);
-
-                // Abstract providers are checked on the concrete classes implementing them
-                if (!$provider_method_storage->abstract) {
-                    self::reportInvalidProviderSignature(
-                        $codebase,
-                        $provider_method_storage,
-                        $apparent_provider_method_name,
-                        $provider_docblock_location,
-                        $test_suppressions,
-                    );
-
-                    // Providers declared elsewhere are not read
-                    $provider_node = $provider_id->fq_class_name === $class_storage->name
-                        ? $class_node->getMethod($provider_id->method_name)
-                        : null;
-                    if ($provider_node !== null) {
-                        self::reportPositionalAfterNamed(
-                            $statements_source,
-                            $provider_node->stmts ?? [],
-                            'a dataset provided by ' . $provider_method_id . '()',
-                            $test_suppressions,
-                        );
-                    }
-                }
-
-                $provider_return_type = $codebase->getMethodReturnType($provider_method_id, $_);
-
-                if (!$provider_return_type) {
-                    continue;
-                }
-
-                $provider_hint = '';
-                $provider_types = [$provider_return_type];
-                if (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
-                    // A trait method is analysed with each class using it, other methods only with their own class
-                    $provider_analysed_here = $provider_class_storage->is_trait
-                        ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
-                        : $provider_class_storage->name === $class_storage->name;
-                    $inferred_types = $provider_analysed_here
-                        ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
-                        : null;
-
-                    if ($inferred_types !== null) {
-                        $provider_types = $inferred_types;
-                    } else {
-                        $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
-                    }
-                }
-
-                $provider_return_type_location = $codebase->getMethodReturnTypeLocation($provider_method_id);
-                assert(null !== $provider_return_type_location);
-                $return_type_suppressions = Suppressions::of(
-                    $provider_return_type_location,
-                    $provider_method_storage->suppressed_issues + $provider_class_storage->suppressed_issues,
+                $method_name_lc,
+                $method_storage,
+                $providers,
+                $closure_providers,
+                $test_with,
+                \max(\count($providers), $provider_attributes),
+                self::countDependencyValues($codebase, $stmt_method, $method_aliases, $class_storage),
+                self::appendsDependencyValue(
+                    $codebase,
+                    $class_node,
                     $class_storage,
-                    $statements_source,
-                );
-
-                foreach ($provider_types as $provider_type) {
-                    $provided_types[] = [
-                        'name' => $provider_method_id . '()',
-                        'type' => self::expandForMethod(
-                            $codebase,
-                            $provider_type,
-                            $apparent_provider_method_name,
-                            $provider['class'] ?? $class_storage->name,
-                        ),
-                        'location' => $provider_docblock_location,
-                        'return_type_location' => $provider_return_type_location,
-                        'return_type_suppressions' => $return_type_suppressions,
-                        'hint' => $provider_hint,
-                    ];
-                }
-            }
-
-            foreach ($closure_providers as $closure) {
-                // A closure of a trait lives in another file than the one analysed
-                if (!$declaring_class_storage->is_trait) {
-                    self::reportPositionalAfterNamed(
-                        $statements_source,
-                        $closure['statements'],
-                        'a dataset provided by #[DataProviderClosure]',
-                        $test_suppressions,
-                    );
-                }
-
-                $closure_return_type = DataProviderClosureHandler::returnType($method_storage, $closure['position']);
-                if ($closure_return_type === null) {
-                    continue;
-                }
-
-                $closure_location = $method_storage->location->setCommentLine($closure['line']);
-                $provided_types[] = [
-                    'name' => '#[DataProviderClosure]',
-                    'type' => $closure_return_type,
-                    'location' => $closure_location,
-                    'return_type_location' => $closure_location,
-                    'return_type_suppressions' => $test_suppressions,
-                    'hint' => '',
-                ];
-            }
-
-            $params = self::expandParams(
-                $codebase,
-                $method_storage->params,
-                $class_storage->name,
-                $class_storage->name . '::' . $method_name_lc,
+                    $stmt_method,
+                    $method_aliases,
+                ),
+                $test_suppressions,
             );
-
-            foreach ($provided_types as $provided) {
-                $provider_name = $provided['name'];
-                $provider_return_type = $provided['type'];
-                $provider_docblock_location = $provided['location'];
-                $provider_return_type_location = $provided['return_type_location'];
-                $return_type_suppressions = $provided['return_type_suppressions'];
-                $provider_hint = $provided['hint'];
-                $provider_return_type_string = $provider_return_type->getId();
-
-                $expected_provider_return_type = new Type\Atomic\TIterable([
-                    Type::getArrayKey(),
-                    Type::getArray(),
-                ]);
-
-                $non_null_provider_return_types = [];
-                foreach (self::getAtomics($provider_return_type) as $type) {
-                    // PHPUnit allows returning null from providers and treats it as an empty set
-                    // resulting in the test being skipped
-                    if ($type instanceof TNull) {
-                        continue;
-                    }
-
-                    if (!$type->isIterable($codebase)) {
-                        IssueBuffer::accepts(new Issue\InvalidReturnType(
-                            'Providers must return ' . $expected_provider_return_type->getId()
-                            . ', ' . $provider_return_type_string . ' provided',
-                            $provider_return_type_location,
-                        ), $return_type_suppressions);
-                        continue 2;
-                    }
-                    $non_null_provider_return_types[] = $type;
-                }
-
-                if ([] === $non_null_provider_return_types) {
-                    IssueBuffer::accepts(new Issue\InvalidReturnType(
-                        'Providers must return ' . $expected_provider_return_type->getId()
-                        . ', ' . $provider_return_type_string . ' provided',
-                        $provider_return_type_location,
-                    ), $return_type_suppressions);
-                    continue;
-                }
-
-                // unionize iterable so that instead of array<int,string>|Traversable<object|int>
-                // we get iterable<int|object,string|int>
-                //
-                // TODO: this may get implemented in a future Psalm version, remove it then
-                $provider_return_type = self::unionizeIterables(
-                    $codebase,
-                    new Type\Union($non_null_provider_return_types),
-                );
-
-                // A single-argument iterable such as iterable<V> has a mixed key, and PHPUnit rejects keys
-                // that are not int|string at runtime.
-                $provider_key_type_is_compatible = $provider_return_type->type_params[0]->isMixed()
-                    || $codebase->isTypeContainedByType(
-                        $provider_return_type->type_params[0],
-                        $expected_provider_return_type->type_params[0],
-                    );
-
-                if (!$provider_key_type_is_compatible) {
-                    // XXX: isn't array key allowed by the $expected_provider_return_type ?
-                    $provider_key_type_is_uncertain
-                        = $provider_return_type->type_params[0]->hasMixed()
-                        || $provider_return_type->type_params[0]->hasArrayKey();
-
-                    if ($provider_key_type_is_uncertain) {
-                        IssueBuffer::accepts(new Issue\MixedReturnStatement(
-                            'Providers must return ' . $expected_provider_return_type->getId()
-                            . ', possibly different ' . $provider_return_type_string . ' provided' . $provider_hint,
-                            $provider_return_type_location,
-                        ), $return_type_suppressions);
-                    } else {
-                        IssueBuffer::accepts(new Issue\InvalidReturnType(
-                            'Providers must return ' . $expected_provider_return_type->getId()
-                            . ', ' . $provider_return_type_string . ' provided',
-                            $provider_return_type_location,
-                        ), $return_type_suppressions);
-                    }
-                    continue;
-                }
-
-                $provider_value_type_is_compatible = $codebase->isTypeContainedByType(
-                    $provider_return_type->type_params[1],
-                    $expected_provider_return_type->type_params[1],
-                );
-
-                if (!$provider_value_type_is_compatible) {
-                    if ($provider_return_type->type_params[1]->hasMixed()) {
-                        IssueBuffer::accepts(new Issue\MixedReturnStatement(
-                            'Providers must return ' . $expected_provider_return_type->getId()
-                            . ', possibly different ' . $provider_return_type_string . ' provided' . $provider_hint,
-                            $provider_return_type_location,
-                        ), $return_type_suppressions);
-                    } else {
-                        IssueBuffer::accepts(new Issue\InvalidReturnType(
-                            'Providers must return ' . $expected_provider_return_type->getId()
-                            . ', ' . $provider_return_type_string . ' provided',
-                            $provider_return_type_location,
-                        ), $return_type_suppressions);
-                    }
-                    continue;
-                }
-
-                // An empty array has no datasets to check
-                if ($provider_return_type->type_params[1]->isNever()) {
-                    continue;
-                }
-
-                $checkParam
-                = static function (
-                    Type\Union $potential_argument_type,
-                    Type\Union $param_type,
-                    bool $is_optional,
-                    int $param_offset,
-                    ?string $param_name = null,
-                    ?TemplateResult $inferred = null,
-                ) use (
-                    $codebase,
-                    $method_name,
-                    $provider_name,
-                    $provider_return_type_string,
-                    $provider_docblock_location,
-                    $test_suppressions,
-                    $method_storage
-                ): void {
-                    $param_type = TemplateInference::resolve(
-                        $codebase,
-                        $method_storage,
-                        $param_type,
-                        $potential_argument_type,
-                        $inferred,
-                    );
-                    $subject = 'Argument ' . ($param_offset + 1)
-                        . ($param_name === null ? '' : ' ($' . $param_name . ')')
-                        . ' of ' . $method_name;
-                    $by = ' by ' . $provider_name . ':(' . $provider_return_type_string . ')';
-                    if ($is_optional) {
-                        $param_type = $param_type->setPossiblyUndefined(true);
-                    }
-                    $param_id = $param_type->getId();
-                    $argument_id = $potential_argument_type->getId();
-
-                    $comparison = new TypeComparisonResult();
-                    $contained = UnionTypeComparator::isContainedBy(
-                        $codebase,
-                        $potential_argument_type,
-                        $param_type,
-                        union_comparison_result: $comparison,
-                    );
-                    if (!$contained && !$comparison->type_coerced) {
-                        // Like core, null and false are reported on their own, so they don't keep the rest from
-                        // being a coercion
-                        $rest_comparison = new TypeComparisonResult();
-                        UnionTypeComparator::isContainedBy(
-                            $codebase,
-                            $potential_argument_type,
-                            $param_type,
-                            true,
-                            !isset($param_type->getAtomicTypes()['true']),
-                            $rest_comparison,
-                        );
-                        if ($rest_comparison->type_coerced) {
-                            $comparison = $rest_comparison;
-                        }
-                    }
-
-                    if ($contained) {
-                        // ok
-                    } elseif (
-                        $potential_argument_type->hasMixed()
-                        && (!$potential_argument_type->possibly_undefined || $is_optional)
-                    ) {
-                        // A possibly undefined value for a required parameter is an InvalidArgument below
-                        IssueBuffer::accepts(new Issue\MixedArgument(
-                            $subject . ' cannot be ' . $argument_id . ', expecting ' . $param_id . ' provided' . $by,
-                            $provider_docblock_location,
-                        ), $test_suppressions);
-                    } elseif ($comparison->type_coerced) {
-                        $message = $subject . ' expects ' . $param_id . ', but parent type ' . $argument_id
-                            . ' provided' . $by;
-                        IssueBuffer::accepts(
-                            $comparison->type_coerced_from_mixed
-                                ? new Issue\MixedArgumentTypeCoercion($message, $provider_docblock_location)
-                                : new Issue\ArgumentTypeCoercion($message, $provider_docblock_location),
-                            $test_suppressions,
-                        );
-                        // Core reports these separately from the coercion, so they must not be hidden by it
-                        if ($potential_argument_type->isNullable() && !$param_type->isNullable()) {
-                            IssueBuffer::accepts(new Issue\PossiblyNullArgument(
-                                $subject . ' cannot be null, possibly null value provided' . $by,
-                                $provider_docblock_location,
-                            ), $test_suppressions);
-                        }
-                        if (
-                            $potential_argument_type->isFalsable()
-                            && !$param_type->isFalsable()
-                            && !$param_type->hasBool()
-                            && !$param_type->hasScalar()
-                        ) {
-                            IssueBuffer::accepts(new Issue\PossiblyFalseArgument(
-                                $subject . ' cannot be false, possibly ' . $param_id . ' value expected' . $by,
-                                $provider_docblock_location,
-                            ), $test_suppressions);
-                        }
-                    } elseif ($codebase->canTypeBeContainedByType($potential_argument_type, $param_type)) {
-                        IssueBuffer::accepts(new Issue\PossiblyInvalidArgument(
-                            $subject . ' expects ' . $param_id . ', ' . $argument_id . ' provided' . $by,
-                            $provider_docblock_location,
-                        ), $test_suppressions);
-                    } elseif ($potential_argument_type->possibly_undefined && !$is_optional) {
-                        IssueBuffer::accepts(new Issue\InvalidArgument(
-                            $subject . ' is not optional, but possibly undefined ' . $argument_id . ' provided' . $by,
-                            $provider_docblock_location,
-                        ), $test_suppressions);
-                    } else {
-                        IssueBuffer::accepts(new Issue\InvalidArgument(
-                            $subject . ' expects ' . $param_id . ', ' . $argument_id . ' provided' . $by,
-                            $provider_docblock_location,
-                        ), $test_suppressions);
-                    }
-                };
-
-                // The dataset values are passed together: the templates are inferred from all of them, as in a call
-                /**
-                 * @param list<array{Type\Union, Type\Union, bool, int, ?string}> $checks
-                 */
-                $checkAll = static function (array $checks) use ($checkParam, $codebase, $method_storage): void {
-                    $inferred = TemplateInference::infer(
-                        $codebase,
-                        $method_storage,
-                        array_map(static fn(array $check): array => [$check[1], $check[0]], $checks),
-                    );
-                    foreach ($checks as [$argument_type, $param_type, $is_optional, $param_offset, $param_name]) {
-                        $checkParam($argument_type, $param_type, $is_optional, $param_offset, $param_name, $inferred);
-                    }
-                };
-
-                /** @var Type\Atomic\TArray|Type\Atomic\TKeyedArray $dataset_type */
-                $dataset_type = self::getAtomics($provider_return_type->type_params[1])['array'];
-
-                if ($dataset_type instanceof Type\Atomic\TArray) {
-                    // The dataset length is unknown, so assume the trailing params receive the return values
-                    // of depended-upon tests, unless a variadic param could consume them.
-                    $last_param = \array_slice($params, -1)[0] ?? null;
-                    $provider_params = \array_slice(
-                        $params,
-                        0,
-                        $last_param !== null && $last_param->is_variadic
-                            ? null
-                            : \max(0, \count($params) - $dependency_values),
-                    );
-                    // check that all of the required (?) params accept value type
-                    $potential_argument_type = $dataset_type->type_params[1];
-                    foreach ($provider_params as $param_offset => $param) {
-                        if (!$param->type) {
-                            continue;
-                        }
-                        $checkParam($potential_argument_type, $param->type, $param->is_optional, $param_offset);
-                    }
-                } elseif (self::hasStringKeys($dataset_type)) {
-                    $provided_by = $provider_name . ':(' . $provider_return_type_string . ')';
-                    $binding = DatasetBinding::bind($dataset_type, $params, $codebase, $method_storage);
-
-                    $checks = [];
-                    foreach ($binding->arguments as $argument) {
-                        $checks[] = [
-                            $argument->type,
-                            $argument->param_type,
-                            $argument->is_optional,
-                            $argument->position,
-                            $argument->name,
-                        ];
-                    }
-                    $checkAll($checks);
-
-                    foreach ($binding->unknown as $name) {
-                        IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                            'Parameter $' . $name . ' does not exist on ' . $method_name
-                            . ', provided by ' . $provided_by,
-                            $provider_docblock_location,
-                            $method_name,
-                        ), $test_suppressions);
-                    }
-
-                    foreach ($binding->duplicate as $name) {
-                        IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                            'Parameter $' . $name . ' has already been used in ' . $method_name
-                            . ', provided by ' . $provided_by,
-                            $provider_docblock_location,
-                            $method_name,
-                        ), $test_suppressions);
-                    }
-
-                    if ($appends_dependency_value && self::hasStringKeys($dataset_type, required_only: true)) {
-                        IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                            'Cannot use positional argument after named argument in ' . $method_name
-                            . ': PHPUnit appends the return value of a depended-upon test to dataset ' . $provided_by,
-                            $provider_docblock_location,
-                            $method_name,
-                        ), $test_suppressions);
-
-                        continue;
-                    }
-
-                    // the return values of depended-upon tests fill the first parameters the dataset leaves open
-                    $missing = \array_slice($binding->missing, $dependency_values);
-                    if ($missing !== []) {
-                        IssueBuffer::accepts(new Issue\TooFewArguments(
-                            'Too few arguments for ' . $method_name . ' - parameter $' . $missing[0]
-                            . ' is not provided by ' . $provided_by,
-                            $provider_docblock_location,
-                            $method_name,
-                        ), $test_suppressions);
-                    }
-                } else { // TKeyedArray
-                    // iterate over all params checking if corresponding value type is acceptable
-                    // let's hope properties are sorted in array order
-                    $potential_argument_types = \array_values($dataset_type->properties);
-
-                    // An open list supplies any number of further positions. A `mixed` tail only tells the
-                    // arity: nothing is known about its values, so they are not checked.
-                    $list_tail = $dataset_type->is_list ? $dataset_type->fallback_params[1] ?? null : null;
-                    $typed_tail = $list_tail !== null && !$list_tail->hasMixed() ? $list_tail : null;
-
-                    // PHPUnit appends the return values of depended-upon tests right after the dataset, so the
-                    // dataset certainly supplies only the positions that the required params need beyond them.
-                    // A trailing variadic param could consume them as well.
-                    $last_param = \array_slice($params, -1)[0] ?? null;
-                    $tail_checked_until = \count($params);
-                    if ($dependency_values > 0 && ($last_param === null || !$last_param->is_variadic)) {
-                        $tail_checked_until = ($method_storage->required_param_count ?? $tail_checked_until)
-                            - $dependency_values;
-                    }
-
-                    $checks = [];
-                    foreach ($params as $param_offset => $param) {
-                        $potential_argument_type = $potential_argument_types[$param_offset] ?? null;
-                        if ($potential_argument_type === null && $list_tail !== null) {
-                            if ($param->is_variadic) {
-                                $potential_argument_type = $list_tail;
-                            } elseif ($typed_tail !== null && $param_offset < $tail_checked_until) {
-                                $potential_argument_type = $typed_tail;
-                            } else {
-                                continue;
-                            }
-                        }
-
-                        if ($potential_argument_type === null) {
-                            // variadics are never required
-                            // and they always come last
-                            if ($param->is_variadic) {
-                                break;
-                            }
-                            // reached default params, so it's fine, but let's continue
-                            // because MisplacedRequiredParam could be suppressed
-                            if ($param->is_optional) {
-                                continue;
-                            }
-                            // the return values of depended-upon tests follow the provider values
-                            if ($param_offset < $dataset_type->getMinCount() + $dependency_values) {
-                                continue;
-                            }
-
-                            IssueBuffer::accepts(new Issue\TooFewArguments(
-                                'Too few arguments for ' . $method_name
-                                . ' - expecting at least ' . ($param_offset + 1 - $dependency_values)
-                                . ', but saw ' . $dataset_type->getMinCount()
-                                . ' provided by ' . $provider_name
-                                . ':(' . $provider_return_type_string . ')',
-                                $provider_docblock_location,
-                                $method_name,
-                            ), $test_suppressions);
-                            break;
-                        }
-
-                        $param_type = $param->type === null ? Type::getMixed() : $param->type;
-                        if ($param->is_variadic) {
-                            $param_types = self::getAtomics($param_type);
-                            $variadic_param_type = new Type\Union(\array_values($param_types));
-
-                            // check remaining argument types
-                            for (; $param_offset < \count($potential_argument_types); $param_offset++) {
-                                $checks[] = [
-                                    $potential_argument_types[$param_offset],
-                                    $variadic_param_type,
-                                    true,
-                                    $param_offset,
-                                    null,
-                                ];
-                            }
-                            if ($typed_tail !== null) {
-                                $checks[] = [$typed_tail, $variadic_param_type, true, $param_offset, null];
-                            }
-                            break;
-                        }
-
-                        $checks[] = [$potential_argument_type, $param_type, $param->is_optional, $param_offset, null];
-                    }
-                    $checkAll($checks);
-                }
-            }
         }
     }
 
     /**
-     * `self` is the class the method appears in (the class importing a trait's method), `static` the analysed one.
-     *
-     * @internal
+     * @param lowercase-string $method_name_lc
+     * @param list<array{line: int, class: string|null, method: string, validates_count: bool, skips_when_empty: bool}> $providers
+     * @param list<array{line: int, position: int, statements: array<array-key, Node\Stmt>, validates_count: bool}> $closure_providers
+     * @param list<array{line: int, name: string, type: Type\Union}> $test_with
+     * @param int $provider_count how many providers the test has, $providers may only be some of them
+     * @param array<array-key, string> $test_suppressions
+     * @param CodeLocation|null $overriding_location of the provider that overrides the one of an inherited test
      */
-    public static function expandForMethod(
+    private static function checkProviders(
         Codebase $codebase,
-        Type\Union $type,
-        string $apparent_method_name,
-        string $static_class,
-    ): Type\Union {
-        $appearing_id = $codebase->getAppearingMethodId($apparent_method_name);
-        $self_class = $appearing_id === null ? $static_class : MethodIdentifier::wrap($appearing_id)->fq_class_name;
+        StatementsSource $statements_source,
+        ClassLike $class_node,
+        ClassLikeStorage $class_storage,
+        string $method_name_lc,
+        MethodStorage $method_storage,
+        array $providers,
+        array $closure_providers,
+        array $test_with,
+        int $provider_count,
+        int $dependency_values,
+        bool $appends_dependency_value,
+        array $test_suppressions,
+        ?CodeLocation $overriding_location = null,
+    ): void {
+        $declaring_method_id = $class_storage->declaring_method_ids[$method_name_lc];
+        $declaring_class_storage = $codebase->classlike_storage_provider->get($declaring_method_id->fq_class_name);
+        assert($method_storage->location !== null);
+        $method_name = $codebase->getCasedMethodId($class_storage->name . '::' . $method_name_lc);
 
-        return TypeExpander::expandUnion(
+        /** @var list<ProvidedDatasets> $provided_datasets */
+        $provided_datasets = [];
+        /** @var list<array{int, string, CodeLocation}> $empty_providers line, name and location */
+        $empty_providers = [];
+        foreach ($providers as $provider) {
+            $datasets = self::resolveProvider(
+                $codebase,
+                $statements_source,
+                $class_node,
+                $class_storage,
+                $declaring_method_id,
+                $provider,
+                $overriding_location ?? $method_storage->location->setCommentLine($provider['line']),
+                $test_suppressions,
+                is_overriding: $overriding_location !== null,
+            );
+            $types = \array_map(static fn(ProvidedDatasets $provided): Type\Union => $provided->type, $datasets);
+            if (ProviderReturnTypeHandler::isEmpty($types)) {
+                $empty_providers[] = [$provider['line'], $datasets[0]->name, $datasets[0]->location];
+            }
+            $provided_datasets = [...$provided_datasets, ...$datasets];
+        }
+
+        foreach ($closure_providers as $closure) {
+            // A closure of a trait lives in another file than the one analysed
+            if (!$declaring_class_storage->is_trait) {
+                PositionalAfterNamed::report(
+                    $statements_source,
+                    $closure['statements'],
+                    'a dataset provided by #[DataProviderClosure]',
+                    $test_suppressions,
+                );
+            }
+
+            $closure_return_type = DatasetTypeHandler::dataType($method_storage, $closure['position']);
+            if ($closure_return_type === null) {
+                continue;
+            }
+
+            $closure_location = $method_storage->location->setCommentLine($closure['line']);
+            $provided_datasets[] = new ProvidedDatasets(
+                '#[DataProviderClosure]',
+                $closure_return_type,
+                $closure_location,
+                $closure_location,
+                $test_suppressions,
+                validates_count: $closure['validates_count'],
+            );
+            if ($closure_return_type->isEmptyArray()) {
+                $empty_providers[] = [$closure['line'], '#[DataProviderClosure]', $closure_location];
+            }
+        }
+
+        // PHPUnit errors only when no provider of the test has a dataset. An abstract test case doesn't run,
+        // and its subclasses may override the provider.
+        if (
+            $empty_providers !== []
+            && \count($empty_providers) === $provider_count
+            && !\in_array(true, \array_column($providers, 'skips_when_empty'), true)
+            && !$class_storage->abstract
+        ) {
+            [, $provider_name, $location] = \min($empty_providers);
+            IssueBuffer::accepts(new InvalidDataProvider(
+                $provider_name . ' provides no datasets for ' . $method_name,
+                $location,
+            ), $test_suppressions);
+        }
+
+        foreach ($test_with as $dataset) {
+            $dataset_location = $method_storage->location->setCommentLine($dataset['line']);
+            if (PositionalAfterNamed::isIn($dataset['type'])) {
+                IssueBuffer::accepts(new Issue\InvalidNamedArgument(
+                    'Cannot use positional argument after named argument in the dataset of ' . $dataset['name'],
+                    $dataset_location,
+                ), $test_suppressions);
+            }
+
+            $provided_datasets[] = new ProvidedDatasets(
+                $dataset['name'],
+                // checked as a provider of this one dataset
+                new Type\Union([Type\Atomic\TKeyedArray::make([$dataset['type']], is_list: true)]),
+                $dataset_location,
+                $dataset_location,
+                $test_suppressions,
+            );
+        }
+
+        $checker = new DatasetChecker(
             $codebase,
-            $type,
-            $self_class,
-            $static_class,
-            $codebase->classlike_storage_provider->get($self_class)->parent_class,
+            $method_storage,
+            $method_name,
+            self::expandParams(
+                $codebase,
+                $method_storage->params,
+                $class_storage->name,
+                $class_storage->name . '::' . $method_name_lc,
+            ),
+            $dependency_values,
+            $appends_dependency_value,
+            $test_suppressions,
+        );
+        foreach ($provided_datasets as $provided) {
+            $checker->check($provided);
+        }
+    }
+
+    /**
+     * Reports what is wrong with a provider itself, and marks it as used.
+     *
+     * @param array{line: int, class: string|null, method: string, validates_count: bool, skips_when_empty: bool} $provider
+     * @param array<array-key, string> $suppressions
+     * @param bool $is_overriding whether the provider overrides the one of an inherited test
+     * @return list<ProvidedDatasets> one for each type of datasets, none when they are unknown
+     */
+    private static function resolveProvider(
+        Codebase $codebase,
+        StatementsSource $statements_source,
+        ClassLike $class_node,
+        ClassLikeStorage $class_storage,
+        MethodIdentifier $test_id,
+        array $provider,
+        CodeLocation $location,
+        array $suppressions,
+        bool $is_overriding,
+    ): array {
+        if ($provider['class'] !== null) {
+            $fq_class_name = $provider['class'];
+
+            if (!$codebase->classOrInterfaceExists($fq_class_name, $location)) {
+                // Psalm reports the missing class of an attribute argument itself
+                return [];
+            }
+            $apparent_provider_method_name = $fq_class_name . '::' . $provider['method'];
+        } else {
+            $apparent_provider_method_name = $class_storage->name . '::' . $provider['method'];
+        }
+
+        // getDeclaringMethodId() would truncate "Class::A::b" to "Class::A", so never look such a name up
+        $provider_method_id = \str_contains($provider['method'], '::')
+            ? null
+            : $codebase->getDeclaringMethodId($apparent_provider_method_name);
+
+        // methodExists() also marks the provider as used
+        if (
+            $provider_method_id === null
+            || !$codebase->methodExists(
+                $provider_method_id,
+                calling_method_id: (string) $test_id,
+                code_location: $location,
+            )
+        ) {
+            IssueBuffer::accepts(new Issue\UndefinedMethod(
+                'Provider method ' . $apparent_provider_method_name . ' is not defined',
+                $location,
+                $apparent_provider_method_name,
+            ), $suppressions);
+
+            return [];
+        }
+
+        $provider_id = MethodIdentifier::wrap($provider_method_id);
+        $provider_method_storage = $codebase->methods->getStorage($provider_id);
+        $provider_class_storage = $codebase->classlike_storage_provider->get($provider_id->fq_class_name);
+
+        // Abstract providers are checked on the concrete classes implementing them
+        if (!$provider_method_storage->abstract) {
+            self::reportInvalidProviderSignature(
+                $codebase,
+                $provider_id,
+                $apparent_provider_method_name,
+                $location,
+                $suppressions,
+            );
+
+            // Providers declared elsewhere are not read
+            $provider_node = $provider_id->fq_class_name === $class_storage->name
+                ? $class_node->getMethod($provider_id->method_name)
+                : null;
+            if ($provider_node !== null) {
+                PositionalAfterNamed::report(
+                    $statements_source,
+                    $provider_node->stmts ?? [],
+                    'a dataset provided by ' . $provider_method_id . '()',
+                    $suppressions,
+                );
+            }
+        }
+
+        $provider_return_type = $codebase->getMethodReturnType($provider_method_id, $_);
+
+        if (!$provider_return_type) {
+            return [];
+        }
+
+        $provider_hint = '';
+        $provider_types = [$provider_return_type];
+        // A trait method is analysed with each class using it, other methods only with their own class
+        $provider_analysed_here = $provider_class_storage->is_trait
+            ? isset($class_storage->used_traits[\strtolower($provider_class_storage->name)])
+            : $provider_class_storage->name === $class_storage->name;
+        $inferred_types = $provider_analysed_here
+            ? ProviderReturnTypeHandler::inferredTypes($provider_method_storage)
+            : null;
+        // Of a provider with a @return type they are only kept when empty, as its datasets never exist
+        if ($inferred_types !== null) {
+            $provider_types = $inferred_types;
+        } elseif (ProviderReturnTypeHandler::hasNativeReturnTypeOnly($provider_method_storage)) {
+            $provider_hint = '; add a @return type to ' . $provider_method_id . '()';
+        }
+
+        // An inherited type is checked on the class declaring the test, and so is what is `mixed`
+        if (
+            $is_overriding
+            && $inferred_types === null
+            && !$provider_return_type->isEmptyArray()
+            && (
+                $provider_method_storage->inherited_return_type === true
+                || ProviderReturnTypeHandler::hasMixed($provider_return_type)
+            )
+        ) {
+            return [];
+        }
+
+        $provider_return_type_location = $codebase->getMethodReturnTypeLocation($provider_method_id)
+            ?? $location;
+        $return_type_suppressions = Suppressions::of(
+            $provider_return_type_location,
+            $provider_method_storage->suppressed_issues + $provider_class_storage->suppressed_issues,
+            $class_storage,
+            $statements_source,
+        );
+
+        return \array_map(
+            static fn(Type\Union $type): ProvidedDatasets => new ProvidedDatasets(
+                $provider_method_id . '()',
+                ProviderType::expand(
+                    $codebase,
+                    $type,
+                    $apparent_provider_method_name,
+                    $provider['class'] ?? $class_storage->name,
+                ),
+                $location,
+                $provider_return_type_location,
+                $return_type_suppressions,
+                $provider_hint,
+                $provider['validates_count'],
+            ),
+            $provider_types,
         );
     }
 
@@ -1208,7 +921,7 @@ final class TestCaseHandler implements
         foreach ($params as $offset => $param) {
             if ($param->type !== null) {
                 $params[$offset] = $param->setType(
-                    self::expandForMethod($codebase, $param->type, $apparent_method_name, $static_class),
+                    ProviderType::expand($codebase, $param->type, $apparent_method_name, $static_class),
                 );
             }
         }
@@ -1224,23 +937,28 @@ final class TestCaseHandler implements
     private static function checkInheritedTestProviders(
         Codebase $codebase,
         StatementsSource $statements_source,
+        ClassLike $class_node,
         ClassLikeStorage $class_storage,
         string $test_name_lc,
         MethodStorage $test_storage,
+        ClassLikeStorage $test_class_storage,
     ): void {
         $metadata = $test_storage->custom_metadata[DataProviderNarrowingHandler::METADATA_KEY] ?? null;
         if (
             $class_storage->parent_class === null
             || !is_array($metadata)
-            || !((bool) $metadata['test'] || \str_starts_with($test_name_lc, 'test'))
+            || !TestMethod::isTest($codebase, $class_storage, $test_storage, $test_name_lc, (bool) $metadata['test'])
         ) {
             return;
         }
 
-        /** @var list<array{string, string}> $providers */
+        /** @var list<array{line: int, class: string, method: string, validates_count: bool, skips_when_empty: bool}> $providers */
         $providers = $metadata['providers'];
-        foreach ($providers as [$provider_class, $provider_name]) {
-            if ($provider_class !== '' || \str_contains($provider_name, '::')) {
+        // The values of dependencies and the templates of the parent are not resolved here
+        $checks_datasets = !(bool) $metadata['depends'] && $test_class_storage->template_types === null;
+        foreach ($providers as $provider) {
+            $provider_name = $provider['method'];
+            if ($provider['class'] !== '' || \str_contains($provider_name, '::')) {
                 continue;
             }
 
@@ -1261,18 +979,39 @@ final class TestCaseHandler implements
                 continue;
             }
 
-            self::reportInvalidProviderSignature(
-                $codebase,
-                $provider_storage,
-                $class_storage->name . '::' . $provider_name,
+            $suppressions = Suppressions::of(
                 $provider_storage->location,
-                Suppressions::of(
+                $provider_storage->suppressed_issues
+                    + $codebase->classlike_storage_provider->get($provider_id->fq_class_name)->suppressed_issues,
+                $class_storage,
+                $statements_source,
+            );
+            if (!$checks_datasets) {
+                self::reportInvalidProviderSignature(
+                    $codebase,
+                    $provider_id,
+                    $class_storage->name . '::' . $provider_name,
                     $provider_storage->location,
-                    $provider_storage->suppressed_issues
-                        + $codebase->classlike_storage_provider->get($provider_id->fq_class_name)->suppressed_issues,
-                    $class_storage,
-                    $statements_source,
-                ),
+                    $suppressions,
+                );
+                continue;
+            }
+
+            self::checkProviders(
+                $codebase,
+                $statements_source,
+                $class_node,
+                $class_storage,
+                $test_name_lc,
+                $test_storage,
+                [['class' => null] + $provider],
+                [],
+                [],
+                \count($providers),
+                0,
+                false,
+                $suppressions,
+                $provider_storage->location,
             );
         }
     }
@@ -1280,11 +1019,12 @@ final class TestCaseHandler implements
     /** @param array<array-key, string> $suppressed_issues */
     private static function reportInvalidProviderSignature(
         Codebase $codebase,
-        MethodStorage $provider_method_storage,
+        MethodIdentifier $provider_id,
         string $apparent_provider_method_name,
         CodeLocation $location,
         array $suppressed_issues,
     ): void {
+        $provider_method_storage = $codebase->methods->getStorage($provider_id);
         $provider_visibility = $provider_method_storage->visibility;
         $appearing_provider_id = $codebase->methods->getAppearingMethodId(
             MethodIdentifier::wrap($apparent_provider_method_name),
@@ -1296,171 +1036,22 @@ final class TestCaseHandler implements
                 ?? $provider_visibility;
         }
 
-        if (ClassLikeAnalyzer::VISIBILITY_PUBLIC !== $provider_visibility) {
-            IssueBuffer::accepts(new InvalidDataProvider(
-                'Data provider method ' . $apparent_provider_method_name . ' must be public',
-                $location,
-            ), $suppressed_issues);
-        }
-
-        if (!$provider_method_storage->is_static) {
-            IssueBuffer::accepts(new InvalidDataProvider(
-                'Data provider method ' . $apparent_provider_method_name . ' must be static',
-                $location,
-            ), $suppressed_issues);
-        }
-    }
-
-    /**
-     * PHPUnit passes string dataset keys as named arguments, and PHP rejects a positional argument after them.
-     * Only literal datasets are read: Psalm's array shapes do not keep the key order.
-     *
-     * @param array<array-key, Node\Stmt> $statements the body of a provider method or closure
-     * @param array<array-key, string> $suppressed_issues
-     */
-    private static function reportPositionalAfterNamed(
-        StatementsSource $source,
-        array $statements,
-        string $provided_by,
-        array $suppressed_issues,
-    ): void {
-        $visitor = new class extends NodeVisitorAbstract {
-            public bool $generator = false;
-
-            /** @var list<Array_> */
-            public array $returned = [];
-
-            /** @var list<Array_> */
-            public array $yielded = [];
-
-            #[\Override]
-            public function enterNode(Node $node)
-            {
-                if ($node instanceof Node\FunctionLike || $node instanceof ClassLike) {
-                    return NodeVisitor::DONT_TRAVERSE_CHILDREN;
-                }
-
-                $sets = $node instanceof Return_ || $node instanceof YieldFrom ? $node->expr : null;
-                foreach ($sets instanceof Array_ ? $sets->items : [] as $item) {
-                    if (!$item->unpack && $item->value instanceof Array_) {
-                        if ($node instanceof Return_) {
-                            $this->returned[] = $item->value;
-                        } else {
-                            $this->yielded[] = $item->value;
-                        }
-                    }
-                }
-
-                if ($node instanceof YieldFrom || $node instanceof Yield_) {
-                    $this->generator = true;
-                }
-
-                if ($node instanceof Yield_ && $node->value instanceof Array_) {
-                    $this->yielded[] = $node->value;
-                }
-
-                return null;
-            }
-        };
-        (new NodeTraverser($visitor))->traverse($statements);
-
-        // PHPUnit ignores the return value of a generator
-        foreach ($visitor->generator ? $visitor->yielded : $visitor->returned as $dataset) {
-            $named = false;
-            $violated = false;
-            $seen = [];
-            $next = 0;
-            foreach ($dataset->items as $item) {
-                $key = $item->key;
-                if ($item->unpack || ($key !== null && !$key instanceof String_ && !$key instanceof Int_)) {
-                    continue 2;
-                }
-
-                // PHP casts keys like '1' to int
-                if ($key instanceof String_ && (string) (int) $key->value !== $key->value) {
-                    $named = true;
-                    continue;
-                }
-
-                $position = $key === null ? $next : (int) $key->value;
-                $next = \max($next, $position + 1);
-
-                // An array keeps the place of a key's first insertion, so overwriting a positional key is harmless
-                if ($named && !isset($seen[$position])) {
-                    $violated = true;
-                }
-
-                $seen[$position] = true;
-            }
-
-            if ($violated) {
-                IssueBuffer::accepts(new Issue\InvalidNamedArgument(
-                    'Cannot use positional argument after named argument in ' . $provided_by,
-                    new CodeLocation($source, $dataset),
-                ), $suppressed_issues);
-            }
-        }
-    }
-
-    /** @psalm-pure */
-    public static function hasStringKeys(Type\Atomic\TKeyedArray $dataset_type, bool $required_only = false): bool
-    {
-        foreach ($dataset_type->properties as $key => $type) {
-            if (\is_string($key) && !($required_only && $type->possibly_undefined)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @return non-empty-array<string,Type\Atomic>
-     *
-     * @psalm-pure
-     */
-    private static function getAtomics(Type\Union $union): array
-    {
-        return $union->getAtomicTypes();
-    }
-
-    public static function unionizeIterables(Codebase $codebase, Type\Union $iterables): Type\Atomic\TIterable
-    {
-        /** @var Type\Union[] $key_types */
-        $key_types = [];
-
-        /** @var Type\Union[] $value_types */
-        $value_types = [];
-
-        foreach (self::getAtomics($iterables) as $type) {
-            if (!$type->isIterable($codebase)) {
-                throw new \RuntimeException('should be iterable');
-            }
-
-            if ($type instanceof Type\Atomic\TArray) {
-                $key_types[] = $type->type_params[0] ?? Type::getMixed();
-                $value_types[] = $type->type_params[1] ?? Type::getMixed();
-            } elseif ($type instanceof Type\Atomic\TKeyedArray) {
-                $key_types[] = $type->getGenericKeyType();
-                $value_types[] = $type->getGenericValueType();
-            } elseif ($type instanceof Type\Atomic\TNamedObject || $type instanceof Type\Atomic\TIterable) {
-                [$key_types[], $value_types[]] = $codebase->getKeyValueParamsForTraversableObject($type);
+        $missing = \array_keys(\array_filter([
+            'public' => ClassLikeAnalyzer::VISIBILITY_PUBLIC !== $provider_visibility,
+            'static' => !$provider_method_storage->is_static,
+        ]));
+        // One edit adds both modifiers, in the file of the provider
+        $fix = $missing === [] ? null : DataProviderFix::of($provider_id, $codebase);
+        foreach ($missing as $modifier) {
+            $message = 'Data provider method ' . $apparent_provider_method_name . ' must be ' . $modifier;
+            $issue = new InvalidDataProvider($message, $location);
+            if ($fix !== null && $codebase->shouldFixIssue($issue, $suppressed_issues)) {
+                FileManipulationBuffer::add($provider_method_storage->stmt_location->file_path ?? '', [$fix]);
             } else {
-                throw new \RuntimeException('unexpected type');
+                IssueBuffer::accepts($issue, $suppressed_issues, $fix !== null);
             }
         }
-
-        /** @psalm-external-mutation-free */
-        $combine = static function (?Type\Union $a, Type\Union $b) use ($codebase): Type\Union {
-            return $a ? Type::combineUnionTypes($a, $b, $codebase) : $b;
-        };
-
-        return new Type\Atomic\TIterable([
-            array_reduce($key_types, $combine),
-            array_reduce($value_types, $combine),
-        ]);
     }
-
 
     /** @return array<lowercase-string, true> */
     private static function getBeforeMethods(ClassLikeStorage $storage, ClassLike $stmt, Aliases $aliases): array
@@ -1475,7 +1066,7 @@ final class TestCaseHandler implements
             }
 
             $seen[$method] = true;
-            if (self::isBeforeInitializer($stmt_method, $aliases)) {
+            if (PhpUnitAttribute::of($stmt_method, $aliases, Before::class) !== []) {
                 $before[$method] = true;
             }
         }
@@ -1483,197 +1074,139 @@ final class TestCaseHandler implements
         return $before;
     }
 
-    private static function isBeforeInitializer(ClassMethod $method, Aliases $aliases): bool
-    {
-        return isset(self::docblockSpecials($method, $aliases)['before'])
-            || self::attributeValue($method, $aliases, Before::class) !== null;
-    }
-
     /**
-     * The docblock metadata PHPUnit reads: none on PHPUnit 12, and, like PHPUnit's ParserChain, none on a method
-     * that has any PHPUnit attribute.
-     *
-     * @return array<string, list<array{int, string}>> Each entry is [file line, value]
-     */
-    private static function docblockSpecials(ClassMethod $method, Aliases $aliases): array
-    {
-        return PhpUnitVersion::ignoresDocblockMetadata() || self::hasPhpUnitAttribute($method, $aliases)
-            ? []
-            : DocblockSpecials::of($method);
-    }
-
-    /** @return array<string, list<array{int, string}>> Each entry is [file line, value] */
-    private static function getSpecials(ClassMethod $method, Aliases $aliases): array
-    {
-        return \array_merge(
-            self::docblockSpecials($method, $aliases),
-            self::getAttributeSpecials($method, $aliases),
-        );
-    }
-
-    /**
-     * @template T of object
-     * @param class-string<T> $attributeClass
-     * @return list<array{int, string}>|null
-     */
-    private static function attributeValue(ClassMethod $method, Aliases $aliases, string $attributeClass): ?array
-    {
-        $onlyStringLiteralExpressions = static fn(Attribute $attribute): array => \array_map(
-            static fn(String_ $string): array => [$string->getStartLine(), $string->value],
-            \array_filter(
-                \array_column($attribute->args, 'value'),
-                // For our purposes, we only care about string literals: everything else is currently out of scope.
-                // If you need more complex expressions supported, add a constant expression evaluator here.
-                static fn(Expr $expression): bool => $expression instanceof String_,
-            ),
-        );
-        $attributesInGroupMatchingRequestedAttributeName = static fn(AttributeGroup $group): array => \array_filter(
-            $group->attrs,
-            static fn(Attribute $attribute): bool => $attributeClass === Type::getFQCLNFromString(
-                // toCodeString() keeps the leading backslash toString() strips, so fully-qualified attributes resolve.
-                $attribute->name->toCodeString(),
-                $aliases,
-            ),
-        );
-        $matchingAttributes = \array_merge(...\array_values(\array_map(
-            $attributesInGroupMatchingRequestedAttributeName,
-            $method->getAttrGroups(),
-        )));
-
-        if ($matchingAttributes === []) {
-            return null;
-        }
-
-        return \array_merge(...\array_values(\array_map(
-            $onlyStringLiteralExpressions,
-            $matchingAttributes,
-        )));
-    }
-
-    /**
-     * $aliases resolve the attribute names and the arguments of #[DataProviderExternal]. The "Class::method"
-     * references of docblock tags are resolved with $reference_aliases (of the analysed file).
-     *
-     * @return list<array{line: int, class: string|null, method: string, external: bool}>
+     * @return list<array{line: int, class: string|null, method: string, validates_count: bool, skips_when_empty: bool}>
      *     class is null for a provider of the test's own class
      */
     private static function getDataProviders(
         ClassMethod $method,
         Aliases $aliases,
-        Aliases $reference_aliases,
         ClassLikeStorage $class,
     ): array {
-        return [
-            ...self::getAttributeDataProviders($method, $aliases, $class),
-            ...\array_map(
-                static fn(array $entry): array => self::parseProviderReference(
-                    $entry[0],
-                    $entry[1],
-                    $reference_aliases,
-                ),
-                self::docblockSpecials($method, $aliases)['dataProvider'] ?? [],
-            ),
-        ];
-    }
-
-    /** @return list<array{line: int, class: string|null, method: string, external: bool}> */
-    private static function getAttributeDataProviders(
-        ClassMethod $method,
-        Aliases $aliases,
-        ClassLikeStorage $class,
-    ): array {
-        $references = self::attributeValue($method, $aliases, DataProvider::class);
-        // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
-        $providers = \array_map(
-            static fn(array $entry): array => [
-                'line' => $entry[0],
-                'class' => null,
-                'method' => $entry[1],
-                'external' => false,
-            ],
-            $references ?? [],
-        );
-
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if ($attribute_class !== DataProviderExternal::class) {
-                    continue;
-                }
-
-                $args = self::attributeArguments($attribute);
-
-                $class_name = self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class);
-                $method_name = $args['methodName'] ?? $args[1] ?? null;
-                if ($class_name === null || !$method_name instanceof String_) {
-                    continue;
-                }
-
-                $providers[] = [
-                    'line' => $attribute->getStartLine(),
-                    'class' => $class_name,
-                    'method' => $method_name->value,
-                    'external' => true,
-                ];
+        $providers = [];
+        foreach (PhpUnitAttribute::of($method, $aliases, DataProvider::class, DataProviderExternal::class) as $attribute) {
+            $external = $attribute->class === DataProviderExternal::class;
+            $position = $external ? 1 : 0;
+            // PHPUnit takes a #[DataProvider] argument literally as a method name of the test class
+            $class_name = $external ? $attribute->className('className', 0, $class) : null;
+            $method_name = $attribute->argument('methodName', $position);
+            if (($external && $class_name === null) || !$method_name instanceof String_) {
+                continue;
             }
+
+            $providers[] = [
+                'line' => $external ? $attribute->line : $method_name->getStartLine(),
+                'class' => $class_name,
+                'method' => $method_name->value,
+                'validates_count' => $attribute->flag('validateArgumentCount', $position + 1, default: true) === true,
+                'skips_when_empty' => $attribute->flag('skipWhenEmpty', $position + 2, default: false) !== false,
+            ];
         }
 
         return $providers;
     }
 
+    /** PHPUnit calls the methods that #[TestDoxFormatter] and #[TestDoxFormatterExternal] name. */
+    private static function useTestDoxFormatters(
+        Codebase $codebase,
+        ClassMethod $method,
+        Aliases $aliases,
+        ClassLikeStorage $class,
+        string $test_method_id,
+        CodeLocation $location,
+    ): void {
+        $formatters = [self::TEST_DOX_FORMATTER, self::TEST_DOX_FORMATTER_EXTERNAL];
+        foreach (PhpUnitAttribute::of($method, $aliases, ...$formatters) as $attribute) {
+            $external = $attribute->class === self::TEST_DOX_FORMATTER_EXTERNAL;
+            $class_name = $external ? $attribute->className('className', 0, $class) : $class->name;
+            $method_name = $attribute->argument('methodName', $external ? 1 : 0);
+            $location = $location->setCommentLine($attribute->line);
+            if (
+                $class_name === null
+                || !$method_name instanceof String_
+                || !$codebase->classOrInterfaceExists($class_name, $location)
+            ) {
+                continue;
+            }
+
+            $formatter_id = $codebase->getDeclaringMethodId($class_name . '::' . $method_name->value);
+            if ($formatter_id !== null) {
+                $codebase->methodExists(
+                    $formatter_id,
+                    calling_method_id: $test_method_id,
+                    code_location: $location,
+                );
+            }
+        }
+    }
+
+    /**
+     * @return list<array{line: int, name: string, type: Type\Union}> datasets with a known type
+     */
+    private static function getTestWithDatasets(
+        Codebase $codebase,
+        ClassMethod $method,
+        Aliases $aliases,
+        MethodStorage $storage,
+    ): array {
+        $datasets = [];
+        foreach (PhpUnitAttribute::of($method, $aliases, ...\array_keys(self::TEST_WITH_ATTRIBUTES)) as $attribute) {
+            $type = null;
+            if ($attribute->class === TestWith::class) {
+                $data = $attribute->argument('data', 0);
+                if ($data !== null) {
+                    $type = DatasetTypeHandler::dataType($storage, $data->getStartFilePos());
+                }
+            } else {
+                $json = $attribute->argument('json', 0);
+                // Psalm doesn't type a long string as a literal
+                $string = $json instanceof String_ ? $json->value : null;
+                if ($string === null && $json !== null) {
+                    $json_type = DatasetTypeHandler::dataType($storage, $json->getStartFilePos());
+                    $string = $json_type !== null && $json_type->isSingleStringLiteral()
+                        ? $json_type->getSingleStringLiteral()->value
+                        : null;
+                }
+                $type = $string === null ? null : TestWithDatasets::jsonType($codebase, $string, $aliases);
+            }
+
+            // Psalm reports an argument that is not an array itself
+            if ($type !== null && $type->isArray()) {
+                $datasets[] = [
+                    'line' => $attribute->line,
+                    'name' => self::TEST_WITH_ATTRIBUTES[$attribute->class],
+                    'type' => $type,
+                ];
+            }
+        }
+
+        return $datasets;
+    }
+
     /**
      * The closure of each #[DataProviderClosure] whose argument is a literal closure, by the start offset that
-     * DataProviderClosureHandler keys its return type by.
+     * DatasetTypeHandler keys its return type by.
      *
-     * @return list<array{line: int, position: int, statements: array<array-key, Node\Stmt>}>
+     * @return list<array{line: int, position: int, statements: array<array-key, Node\Stmt>, validates_count: bool}>
      */
     private static function getClosureProviders(ClassMethod $method, Aliases $aliases): array
     {
         $closures = [];
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if ($attribute_class !== self::DATA_PROVIDER_CLOSURE) {
-                    continue;
-                }
-
-                $args = self::attributeArguments($attribute);
-                $closure = $args['closure'] ?? $args[0] ?? null;
-                if ($closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction) {
-                    $closures[] = [
-                        'line' => $attribute->getStartLine(),
-                        'position' => $closure->getStartFilePos(),
-                        'statements' => $closure instanceof Expr\Closure
-                            ? $closure->stmts
-                            : [new Return_($closure->expr)],
-                    ];
-                }
+        foreach (PhpUnitAttribute::of($method, $aliases, self::DATA_PROVIDER_CLOSURE) as $attribute) {
+            $closure = $attribute->argument('closure', 0);
+            if ($closure instanceof Expr\Closure || $closure instanceof Expr\ArrowFunction) {
+                $closures[] = [
+                    'line' => $attribute->line,
+                    'position' => $closure->getStartFilePos(),
+                    'statements' => $closure instanceof Expr\Closure
+                        ? $closure->stmts
+                        : [new Return_($closure->expr)],
+                    'validates_count' => $attribute->flag('validateArgumentCount', 1, default: true) === true,
+                ];
             }
         }
 
         return $closures;
-    }
-
-    /**
-     * "Class::method" or "method" (optionally with trailing parentheses), as written in a dataProvider
-     * docblock tag.
-     *
-     * @psalm-mutation-free
-     *
-     * @return array{line: int, class: string|null, method: string, external: bool}
-     */
-    private static function parseProviderReference(int $line, string $reference, Aliases $aliases): array
-    {
-        $parts = \explode('::', $reference, 2);
-        $method = preg_replace('/\(\s*\)$/', '', $parts[1] ?? $parts[0]);
-        assert($method !== null);
-
-        return [
-            'line' => $line,
-            'class' => isset($parts[1]) ? Type::getFQCLNFromString($parts[0], $aliases) : null,
-            'method' => $method,
-            'external' => false,
-        ];
     }
 
     /**
@@ -1706,10 +1239,9 @@ final class TestCaseHandler implements
     }
 
     /**
-     * Up to PHPUnit 12.5.39 and 13.4.2 (and on 11.5) only the first dependency counts: collecting stops at the first
-     * void dependency and at the first one larger than this test. A test of the same class shares its class-level
-     * size, so only size groups in the two method docblocks (PHPUnit 11) can make it larger. Newer releases skip
-     * both and pass the value of any later dependency.
+     * Up to PHPUnit 12.5.39 and 13.4.2 only the first dependency counts: collecting stops at the first void
+     * dependency and at the first one larger than this test. A test of the same class has the same size, one of
+     * another class may be larger. Newer releases skip both and pass the value of any later dependency.
      */
     private static function appendsDependencyValue(
         Codebase $codebase,
@@ -1736,21 +1268,8 @@ final class TestCaseHandler implements
         }
 
         [$target_class, $target_method] = \explode('::', $first);
-        $target_node = \strtolower($target_class) === \strtolower($class->name)
-            ? $class_node->getMethod($target_method)
-            : null;
-        if ($target_node === null) {
-            return false;
-        }
 
-        $size_group = '/@(?:(?:group|ticket)\s+)?(?:small|medium|large)\b/';
-        foreach ([$method->getDocComment(), $target_node->getDocComment()] as $docblock) {
-            if ($docblock !== null && \preg_match($size_group, $docblock->getText()) === 1) {
-                return false;
-            }
-        }
-
-        return true;
+        return \strtolower($target_class) === \strtolower($class->name) && $class_node->getMethod($target_method) !== null;
     }
 
     /**
@@ -1771,98 +1290,53 @@ final class TestCaseHandler implements
         return $return_type === null || !($return_type->isVoid() || $return_type->isNever());
     }
 
+    /** @param array<array-key, string> $suppressions */
+    private static function reportIgnoredTestWith(
+        ClassMethod $method,
+        Aliases $aliases,
+        CodeLocation $location,
+        array $suppressions,
+    ): void {
+        foreach (PhpUnitAttribute::of($method, $aliases, ...\array_keys(self::TEST_WITH_ATTRIBUTES)) as $attribute) {
+            IssueBuffer::accepts(new IgnoredTestWith(
+                'PHPUnit ignores ' . self::TEST_WITH_ATTRIBUTES[$attribute->class] . ' next to a data provider attribute',
+                $location->setCommentLine($attribute->line),
+            ), $suppressions);
+        }
+    }
+
     /**
-     * getAttributeDataProviders() leaves out the attributes it cannot read, such as #[DataProvider(self::NAME)] and
+     * getDataProviders() leaves out the attributes it cannot read, such as #[DataProvider(self::NAME)] and
      * #[DataProviderClosure], which is named by string as not every supported PHPUnit version has it.
      */
     private static function countProviderAttributes(ClassMethod $method, Aliases $aliases): int
     {
-        $provider_attributes = [
+        return \count(PhpUnitAttribute::of(
+            $method,
+            $aliases,
             DataProvider::class,
             DataProviderExternal::class,
             self::DATA_PROVIDER_CLOSURE,
-        ];
-        $count = 0;
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if (\in_array($attribute_class, $provider_attributes, true)) {
-                    $count++;
-                }
-            }
-        }
-
-        return $count;
-    }
-
-    /**
-     * PHPUnit only runs public methods as tests, whatever their name or #[Test] says. A trait method has the
-     * visibility the class appearing with it imports it with, which a subclass inherits. A method the class declares
-     * itself keeps its own.
-     *
-     * @param lowercase-string $name_lc the name the class knows the method by
-     *
-     * @internal
-     */
-    public static function isPublicMethod(
-        Codebase $codebase,
-        ClassLikeStorage $class,
-        MethodStorage $method,
-        string $name_lc,
-    ): bool {
-        $declaring_id = $class->declaring_method_ids[$name_lc] ?? null;
-        $appearing_id = $class->appearing_method_ids[$name_lc] ?? null;
-        $visibility = $method->visibility;
-
-        if (
-            $declaring_id !== null
-            && $appearing_id !== null
-            && $codebase->classlike_storage_provider->get($declaring_id->fq_class_name)->is_trait
-        ) {
-            $visibility = $codebase->classlike_storage_provider->get($appearing_id->fq_class_name)
-                ->trait_visibility_map[$appearing_id->method_name] ?? $visibility;
-        }
-
-        return $visibility === ClassLikeAnalyzer::VISIBILITY_PUBLIC;
+        ));
     }
 
     /**
      * An upper bound of the methods the class-like declares with PHPUnit metadata, as afterClassLikeVisit() found
-     * them: a method outside it has no attribute and no docblock tag PHPUnit 11 reads. The methods in it and the ones
-     * a test case names test* still go through every check. Null when unknown: the storage was cached by an older
-     * version of the plugin.
+     * them: a method outside it has no attribute and no docblock metadata. The methods in it and the ones
+     * a test case names test* still go through every check.
      *
-     * @return array<lowercase-string, true>|null
+     * @return array<lowercase-string, true>
      *
      * @psalm-mutation-free
      *
      * @internal
      */
-    public static function methodsWithMetadata(ClassLikeStorage $storage): ?array
+    public static function methodsWithMetadata(ClassLikeStorage $storage): array
     {
         $metadata = (array) ($storage->custom_metadata[__NAMESPACE__] ?? []);
 
-        /** @var array<lowercase-string, true>|null */
-        return $metadata['with_metadata'] ?? null;
-    }
-
-    /**
-     * PHPUnit's ParserChain ignores docblock annotations on a class or method that has any PHPUnit attribute.
-     *
-     * @internal
-     */
-    public static function hasPhpUnitAttribute(ClassLike|ClassMethod $node, Aliases $aliases): bool
-    {
-        foreach ($node->attrGroups as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if (\str_starts_with($attribute_class, 'PHPUnit\\Framework\\Attributes\\')) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        /** @var array<lowercase-string, true> */
+        return $metadata['with_metadata'] ?? [];
     }
 
     /**
@@ -1871,124 +1345,30 @@ final class TestCaseHandler implements
     private static function getDependencyTargets(ClassMethod $method, Aliases $aliases, ClassLikeStorage $class): array
     {
         $targets = [];
-        foreach ($method->getAttrGroups() as $group) {
-            foreach ($group->attrs as $attribute) {
-                $attribute_class = Type::getFQCLNFromString($attribute->name->toCodeString(), $aliases);
-                if (!isset(self::DEPENDS_ATTRIBUTES[$attribute_class])) {
-                    continue;
-                }
-
-                $args = self::attributeArguments($attribute);
-
-                $is_external = self::DEPENDS_ATTRIBUTES[$attribute_class];
-                $target_name = $args['methodName'] ?? $args[$is_external ? 1 : 0] ?? null;
-                $target_class = $is_external
-                    ? self::classFromExpression($args['className'] ?? $args[0] ?? null, $aliases, $class)
-                    : $class->name;
-                if ($target_name instanceof String_ && $target_name->value === 'class') {
-                    continue; // PHPUnit treats this as a class dependency, which passes no value
-                }
-
-                $targets[] = $target_class !== null && $target_name instanceof String_
-                    ? $target_class . '::' . $target_name->value
-                    : null;
-            }
-        }
-
-        foreach (self::docblockSpecials($method, $aliases)['depends'] ?? [] as [, $value]) {
-            $is_target = \preg_match('/^(?:!?(?:clone|shallowClone)\s+)?(\S+)/', $value, $matches) === 1;
-            if (!$is_target || \str_ends_with(\strtolower($matches[1]), '::class')) {
-                continue;
+        foreach (PhpUnitAttribute::of($method, $aliases, ...\array_keys(self::DEPENDS_ATTRIBUTES)) as $attribute) {
+            $is_external = self::DEPENDS_ATTRIBUTES[$attribute->class];
+            $target_name = $attribute->argument('methodName', $is_external ? 1 : 0);
+            $target_class = $is_external ? $attribute->className('className', 0, $class) : $class->name;
+            if ($target_name instanceof String_ && $target_name->value === 'class') {
+                continue; // PHPUnit treats this as a class dependency, which passes no value
             }
 
-            $target = $matches[1];
-            $targets[] = \str_contains($target, '::') ? \ltrim($target, '\\') : $class->name . '::' . $target;
+            $targets[] = $target_class !== null && $target_name instanceof String_
+                ? $target_class . '::' . $target_name->value
+                : null;
         }
 
         return $targets;
     }
 
-    /**
-     * @return array<array-key, Expr> named arguments by name, the others by position
-     * @psalm-mutation-free
-     * @internal
-     */
-    public static function attributeArguments(Attribute $attribute): array
+    private static function isHook(ClassMethod $method, Aliases $aliases, MethodStorage $storage): bool
     {
-        $args = [];
-        foreach ($attribute->args as $position => $arg) {
-            $args[$arg->name?->toString() ?? $position] = $arg->value;
-        }
-
-        return $args;
-    }
-
-    /** @internal */
-    public static function classFromExpression(
-        ?Expr $expression,
-        Aliases $aliases,
-        ClassLikeStorage $class,
-    ): ?string {
-        if ($expression instanceof String_) {
-            return \ltrim($expression->value, '\\');
-        }
-
-        $is_class_fetch = $expression instanceof ClassConstFetch
-            && $expression->class instanceof Name
-            && $expression->name instanceof Identifier
-            && $expression->name->toLowerString() === 'class';
-        if (!$is_class_fetch) {
-            return null;
-        }
-
-        if ($expression->class->isSpecialClassName()) {
-            return $expression->class->toLowerString() === 'parent' ? $class->parent_class : $class->name;
-        }
-
-        return Type::getFQCLNFromString($expression->class->toCodeString(), $aliases);
-    }
-
-    /** @param array<string, list<array{int, string}>> $specials */
-    private static function isHook(array $specials, MethodStorage $storage): bool
-    {
+        $hooks = [Before::class, After::class, PreCondition::class, PostCondition::class];
         // PHPUnit runs the class-level hooks only when they are static
-        return isset($specials['before'])
-            || isset($specials['after'])
-            || isset($specials['preCondition'])
-            || isset($specials['postCondition'])
-            || ($storage->is_static && (isset($specials['beforeClass']) || isset($specials['afterClass'])));
-    }
-
-    /** @return array<string, list<array{int, string}>> */
-    private static function getAttributeSpecials(ClassMethod $method, Aliases $aliases): array
-    {
-        return \array_filter([
-            'before' => self::attributeValue($method, $aliases, Before::class),
-            'after' => self::attributeValue($method, $aliases, After::class),
-            'preCondition' => self::attributeValue($method, $aliases, PreCondition::class),
-            'postCondition' => self::attributeValue($method, $aliases, PostCondition::class),
-            'beforeClass' => self::attributeValue($method, $aliases, BeforeClass::class),
-            'afterClass' => self::attributeValue($method, $aliases, AfterClass::class),
-            'test' => self::attributeValue($method, $aliases, Test::class),
-        ], static fn(?array $special): bool => $special !== null);
-    }
-
-    /** @param array<array-key, string> $suppressed_issues */
-    private static function reportMalformedTags(
-        ClassLike|ClassMethod $node,
-        CodeLocation $location,
-        array $suppressed_issues,
-    ): void {
-        // Nothing is read from a docblock on PHPUnit 12, malformed or not
-        if (PhpUnitVersion::ignoresDocblockMetadata()) {
-            return;
+        if ($storage->is_static) {
+            $hooks = [...$hooks, BeforeClass::class, AfterClass::class];
         }
 
-        foreach (DocblockSpecials::malformed($node) as ['tag' => $tag, 'line' => $line, 'problem' => $problem]) {
-            IssueBuffer::accepts(new InvalidPhpUnitAnnotation(
-                'Annotation "@' . $tag . '" ' . $problem,
-                $location->setCommentLine($line),
-            ), $suppressed_issues);
-        }
+        return PhpUnitAttribute::of($method, $aliases, ...$hooks) !== [];
     }
 }

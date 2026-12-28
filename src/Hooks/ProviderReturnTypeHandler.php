@@ -27,6 +27,8 @@ use Psalm\Type\Union;
  * A data provider with only a native return type (`iterable`, `array`, `Generator`) has no `@return` type to check
  * its datasets against, so the datasets Psalm infers from the body of the provider are kept: one type for each
  * `yield` and for each element of a returned array shape, so that datasets of different shapes are not merged.
+ * Of a provider with a @return type, they are only kept when the body provides no datasets at all, or when it has only
+ * a native return type of its own and the @return type it inherits contains `mixed`, which says nothing about them.
  *
  * The storage of a method of a trait is shared by all the classes using it, and the types kept are the ones of the
  * class analysed last. Only read them while a class is analysed that has just analysed the method itself.
@@ -61,7 +63,7 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
             || !$method->isStatic()
             || !$storage instanceof MethodStorage
             || !$nodes instanceof NodeDataProvider
-            || !self::hasNativeReturnTypeOnly($storage)
+            || $storage->return_type === null
         ) {
             return null;
         }
@@ -100,7 +102,7 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
         $datasets = [];
         if ($finder->findFirstInstanceOf($statements, Yield_::class) !== null) {
             foreach ($yield_types as $yield_type) {
-                $generator = \count($yield_type->getAtomicTypes()) === 1 ? $yield_type->getSingleAtomic() : null;
+                $generator = $yield_type->isSingleAtomic() ? $yield_type->getSingleAtomic() : null;
                 if (!$generator instanceof TGenericObject || $generator->value !== 'Generator') {
                     return null;
                 }
@@ -138,6 +140,19 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
             return null;
         }
 
+        if (!self::hasNativeReturnTypeOnly($storage) && !self::isEmpty($datasets)) {
+            // Psalm core checks the body against an inherited @return type, but not against what is `mixed` in it.
+            // The storage only has the native type, and a trait method inherits through the class using it.
+            $return_type = $storage->signature_return_type !== null
+                && !$storage->has_docblock_return_type
+                && $storage->inherited_return_type === true
+                ? $codebase->getMethodReturnType((string) $event->getContext()->self . '::' . $method->name->name, $_)
+                : null;
+            if ($return_type === null || !self::hasMixed($return_type)) {
+                return null;
+            }
+        }
+
         $resolver = new TypeVariableResolver($codebase);
         foreach ($datasets as $offset => $dataset) {
             $resolver->traverse($dataset);
@@ -155,7 +170,25 @@ final class ProviderReturnTypeHandler implements AfterFunctionLikeAnalysisInterf
         return null;
     }
 
-    private static function hasMixed(Union $type): bool
+    /**
+     * Whether there are dataset types and all of them are certainly empty
+     *
+     * @param list<Union> $types
+     *
+     * @psalm-pure
+     */
+    public static function isEmpty(array $types): bool
+    {
+        foreach ($types as $type) {
+            if (!$type->isEmptyArray()) {
+                return false;
+            }
+        }
+
+        return $types !== [];
+    }
+
+    public static function hasMixed(Union $type): bool
     {
         $visitor = new class extends TypeVisitor {
             public bool $found = false;

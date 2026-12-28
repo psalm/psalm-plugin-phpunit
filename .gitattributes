@@ -5,8 +5,9 @@
 /psalm.xml.dist export-ignore
 /README.md export-ignore
 /.github export-ignore
-/tools export-ignore
+/phpunit.xml.dist export-ignore
 /.agents export-ignore
 /.claude export-ignore
 /AGENTS.md export-ignore
 /CLAUDE.md export-ignore
+/CONTRIBUTING.md export-ignore

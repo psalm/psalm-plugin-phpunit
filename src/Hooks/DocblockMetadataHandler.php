@@ -8,10 +8,9 @@ use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
 use Psalm\CodeLocation;
 use Psalm\IssueBuffer;
-use Psalm\PhpUnitPlugin\DocblockSpecials;
 use Psalm\PhpUnitPlugin\Issue\IgnoredDocblockMetadata;
-use Psalm\PhpUnitPlugin\PhpUnitVersion;
-use Psalm\PhpUnitPlugin\Suppressions;
+use Psalm\PhpUnitPlugin\Issue\Suppressions;
+use Psalm\PhpUnitPlugin\PhpUnit\DocblockSpecials;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
 
@@ -20,7 +19,7 @@ use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
  */
 final class DocblockMetadataHandler implements AfterClassLikeAnalysisInterface
 {
-    /** @var array<string, string> every tag PHPUnit 11 reads from a doc-comment => the attribute to use instead */
+    /** @var array<string, string> every former metadata tag => the attribute to use instead */
     private const ATTRIBUTES = [
         'after' => '#[After]',
         'afterClass' => '#[AfterClass]',
@@ -64,8 +63,7 @@ final class DocblockMetadataHandler implements AfterClassLikeAnalysisInterface
         $codebase = $event->getCodebase();
         $source = $event->getStatementsSource();
 
-        $is_test_case = $codebase->classExtends($class_storage->name, 'PHPUnit\Framework\TestCase');
-        if (!PhpUnitVersion::ignoresDocblockMetadata() || !$is_test_case) {
+        if (!$codebase->classExtends($class_storage->name, 'PHPUnit\Framework\TestCase')) {
             return null;
         }
 
@@ -75,8 +73,13 @@ final class DocblockMetadataHandler implements AfterClassLikeAnalysisInterface
             Suppressions::of($class_storage->location, [], $class_storage, $source),
         );
 
-        // PHPUnit 11 also reads the class docblock of every trait the test case uses.
+        // The class docblocks of the traits a test case uses held metadata too.
         foreach ($class_storage->used_traits as $trait_name) {
+            // Psalm reports UndefinedTrait
+            if (!$codebase->classlike_storage_provider->has($trait_name)) {
+                continue;
+            }
+
             $trait_storage = $codebase->classlike_storage_provider->get($trait_name);
             $suppressions = Suppressions::of(
                 $trait_storage->location,
@@ -96,13 +99,10 @@ final class DocblockMetadataHandler implements AfterClassLikeAnalysisInterface
         $methods_with_metadata = [];
         foreach ($class_storage->declaring_method_ids as $declaring_method_id) {
             $declaring_class_name = $declaring_method_id->fq_class_name;
-            if (!\array_key_exists($declaring_class_name, $methods_with_metadata)) {
-                $methods_with_metadata[$declaring_class_name] = TestCaseHandler::methodsWithMetadata(
-                    $codebase->classlike_storage_provider->get($declaring_class_name),
-                );
-            }
-            $with_metadata = $methods_with_metadata[$declaring_class_name];
-            if ($with_metadata !== null && !isset($with_metadata[$declaring_method_id->method_name])) {
+            $with_metadata = $methods_with_metadata[$declaring_class_name] ??= TestCaseHandler::methodsWithMetadata(
+                $codebase->classlike_storage_provider->get($declaring_class_name),
+            );
+            if (!isset($with_metadata[$declaring_method_id->method_name])) {
                 continue;
             }
 
@@ -143,12 +143,12 @@ final class DocblockMetadataHandler implements AfterClassLikeAnalysisInterface
             return;
         }
 
-        foreach (DocblockSpecials::all($node) as $tag => $entries) {
+        foreach (DocblockSpecials::of($node) as $tag => $lines) {
             if (!isset(self::ATTRIBUTES[$tag])) {
                 continue;
             }
 
-            foreach ($entries as [$line]) {
+            foreach ($lines as $line) {
                 $message = \sprintf(
                     'PHPUnit 12 ignores the @%s docblock tag, use %s instead',
                     $tag,

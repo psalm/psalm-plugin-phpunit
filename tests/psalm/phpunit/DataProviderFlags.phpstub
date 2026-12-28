@@ -1,0 +1,25 @@
+<?php
+
+namespace PHPUnit\Framework\Attributes;
+
+use Attribute;
+
+#[Attribute(Attribute::TARGET_METHOD | Attribute::IS_REPEATABLE)]
+final class DataProvider
+{
+    public function __construct(string $methodName, bool $validateArgumentCount = true, bool $skipWhenEmpty = false)
+    {
+    }
+}
+
+#[Attribute(Attribute::TARGET_METHOD | Attribute::IS_REPEATABLE)]
+final class DataProviderExternal
+{
+    public function __construct(
+        string $className,
+        string $methodName,
+        bool $validateArgumentCount = true,
+        bool $skipWhenEmpty = false,
+    ) {
+    }
+}

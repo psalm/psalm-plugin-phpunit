@@ -1,0 +1,16 @@
+{
+    "problemMatcher": [
+        {
+            "owner": "psalm-tester",
+            "severity": "error",
+            "pattern": [
+                {
+                    "regexp": "^\\s+(tests/psalm/[^:]+\\.php):(\\d+)(?::\\d+)?: (.+)$",
+                    "file": 1,
+                    "line": 2,
+                    "message": 3
+                }
+            ]
+        }
+    ]
+}

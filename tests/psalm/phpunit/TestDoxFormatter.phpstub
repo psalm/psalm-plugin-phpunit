@@ -1,0 +1,26 @@
+<?php
+
+namespace PHPUnit\Framework\Attributes;
+
+use Attribute;
+
+#[Attribute(Attribute::TARGET_METHOD)]
+final readonly class TestDoxFormatter
+{
+    /** @param non-empty-string $methodName */
+    public function __construct(string $methodName)
+    {
+    }
+}
+
+#[Attribute(Attribute::TARGET_METHOD)]
+final readonly class TestDoxFormatterExternal
+{
+    /**
+     * @param class-string $className
+     * @param non-empty-string $methodName
+     */
+    public function __construct(string $className, string $methodName)
+    {
+    }
+}
