@@ -105,6 +105,8 @@ final class TestCaseHandler implements
         'phpunit\\framework\\testcase::expectexception' => true,
         'phpunit\\framework\\testcase::expectexceptioncode' => true,
         'phpunit\\framework\\testcase::expectexceptionmessage' => true,
+        'phpunit\\framework\\testcase::expectexceptionmessageis' => true,
+        'phpunit\\framework\\testcase::expectexceptionmessageisorcontains' => true,
         'phpunit\\framework\\testcase::expectexceptionmessagematches' => true,
         'phpunit\\framework\\testcase::expectexceptionobject' => true,
     ];

@@ -7,6 +7,8 @@
 <h1 align="center">Psalm PHPUnit plugin</h1>
 
 <p align="center">
+  <a href="https://packagist.org/packages/psalm/plugin-phpunit"><img src="https://img.shields.io/packagist/v/psalm/plugin-phpunit.svg" alt="Packagist version"></a>
+  <a href="https://packagist.org/packages/psalm/plugin-phpunit"><img src="https://img.shields.io/packagist/dt/psalm/plugin-phpunit.svg" alt="Packagist downloads"></a>
   <a href="https://github.com/psalm/psalm-plugin-phpunit/actions/workflows/ci.yml"><img src="https://github.com/psalm/psalm-plugin-phpunit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://shepherd.dev/github/psalm/psalm-plugin-phpunit"><img src="https://shepherd.dev/github/psalm/psalm-plugin-phpunit/coverage.svg" alt="Type coverage"></a>
 </p>
@@ -190,7 +192,7 @@ public function itWorks(): void {}
 
 ### Parent calls in hooks
 
-When a base test case declares `setUp()`, `tearDown()` or another fixture hook, overrides must call `parent::`, or they are a `MissingParentCall`.
+When a base test case declares `setUp()`, `tearDown()` or another fixture hook, overrides must call `parent::`, or they are a `MissingParentCall`. The call may be in a helper method or in an aliased trait method.
 
 ```php
 final class OrderTest extends DatabaseTestCase

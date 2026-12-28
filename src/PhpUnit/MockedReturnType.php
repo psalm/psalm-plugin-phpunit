@@ -44,6 +44,7 @@ final class MockedReturnType
             $self,
             $class,
             $codebase->classlike_storage_provider->get($self)->parent_class,
+            final: true,
         );
     }
 

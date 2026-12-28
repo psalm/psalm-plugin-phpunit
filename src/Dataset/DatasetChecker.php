@@ -403,7 +403,7 @@ final class DatasetChecker
                     $location,
                 ));
             }
-        } elseif ($this->codebase->canTypeBeContainedByType($type, $param_type)) {
+        } elseif (UnionTypeComparator::canBeContainedBy($this->codebase, $type, $param_type, coerced_parts_match: true)) {
             $this->report(new Issue\PossiblyInvalidArgument(
                 $subject . ' expects ' . $param_id . ', ' . $argument_id . ' provided' . $by,
                 $location,

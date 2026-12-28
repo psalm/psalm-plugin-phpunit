@@ -15,6 +15,7 @@
     </plugins>
 
     <stubs>
+        <file name="../phpunit/ExpectExceptionMessage.phpstub"/>
         <file name="../phpunit/TestDoxFormatter.phpstub"/>
     </stubs>
 
