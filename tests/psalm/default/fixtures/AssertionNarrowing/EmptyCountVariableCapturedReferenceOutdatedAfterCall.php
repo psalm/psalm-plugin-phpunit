@@ -49,6 +49,17 @@ final class DispatcherTest extends TestCase {
     self::assertSame(['a'], $seen);
   }
 
+  /** @param list<string>|null $seen */
+  public function testNullable(?array $seen): void {
+    $dispatcher = new Dispatcher();
+    $dispatcher->listen(static function (string $event) use (&$seen): void {
+      $seen[] = $event;
+    });
+    self::assertEmpty($seen);
+    $dispatcher->dispatch('a');
+    self::assertSame(['a'], $seen);
+  }
+
   public function testOffset(): void {
     $dispatcher = new Dispatcher();
     $seen = ['events' => []];
