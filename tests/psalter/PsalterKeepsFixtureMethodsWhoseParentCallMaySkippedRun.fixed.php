@@ -69,6 +69,23 @@ final class CallsGrandparentTestCase extends BaseTestCase {
   }
 }
 
+trait UsesDatabase {
+  protected function setUp(): void {
+    parent::setUp();
+  }
+}
+
+final class CallsAliasedTraitHookTestCase extends BaseTestCase {
+  use UsesDatabase {
+    setUp as setUpDatabase;
+  }
+
+  #[\Override]
+  protected function setUp(): void {
+    $this->setUpDatabase();
+  }
+}
+
 trait Hooks {
   #[\Override]
   protected function setUp(): void {

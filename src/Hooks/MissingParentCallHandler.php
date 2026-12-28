@@ -13,6 +13,7 @@ use Psalm\PhpUnitPlugin\Issue\Suppressions;
 use Psalm\PhpUnitPlugin\PhpUnit\FixtureMethods;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
+use Psalm\Storage\ClassLikeStorage;
 
 /**
  * Reports setUp(), tearDown(), setUpBeforeClass(), tearDownAfterClass(), assertPreConditions() and
@@ -82,6 +83,7 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
                         $codebase,
                     ),
                 )
+                || self::mayCallParentInHelper($methodNameLc, $storage, $codebase)
             ) {
                 continue;
             }
@@ -103,6 +105,40 @@ final class MissingParentCallHandler implements AfterClassLikeAnalysisInterface
         }
 
         return null;
+    }
+
+    /**
+     * Whether a method named in the hook, or in a method named there, contains a static call of the hook. Any word
+     * counts as a name, so callables do too: a missed issue is better than a call of the parent that runs twice.
+     */
+    private static function mayCallParentInHelper(
+        string $hookNameLc,
+        ClassLikeStorage $storage,
+        Codebase $codebase,
+    ): bool {
+        $unread = $storage->declaring_method_ids;
+        $names = [$hookNameLc];
+        while (($name = \array_pop($names)) !== null) {
+            $id = $unread[$name] ?? null;
+            unset($unread[$name]);
+            $method = $id === null ? null : $codebase->methods->getStorage($id);
+            $hook ??= $method;
+            $location = $method?->stmt_location;
+            if ($location === null) {
+                continue;
+            }
+
+            $length = $location->raw_file_end - $location->raw_file_start;
+            $code = \substr($codebase->getFileContents($location->file_path), $location->raw_file_start, $length);
+            if ($method !== $hook && \preg_match('~::\s*' . $hookNameLc . '\b~i', $code) === 1) {
+                return true;
+            }
+
+            \preg_match_all('~[\w\x80-\xff]+~', \strtolower($code), $words);
+            \array_push($names, ...$words[0]);
+        }
+
+        return false;
     }
 
     /**
