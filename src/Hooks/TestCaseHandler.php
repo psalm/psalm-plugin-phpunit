@@ -243,15 +243,15 @@ final class TestCaseHandler implements
         }
 
         // Psalm's internal list can't name the global namespace, so the classes that test code without a namespace names
-        // stay public
-        $public_classes = [];
+        // get the list that matches every caller. Without a list they would be a part of the API (dead code detection)
+        $global_classes = [];
         foreach ($codebase->file_storage_provider->getAll() as $file_storage) {
             $file_namespaces = \array_column($file_storage->namespace_aliases, 'namespace');
             if (isset($global_files[$file_storage->file_path])
                 || (($file_namespaces === [] || \in_array('', $file_namespaces, true))
                     && self::isInPaths($file_storage->file_path, $test_paths))
             ) {
-                $public_classes += $file_storage->referenced_classlikes
+                $global_classes += $file_storage->referenced_classlikes
                     + $file_storage->required_classes
                     + $file_storage->required_interfaces;
             }
@@ -260,9 +260,7 @@ final class TestCaseHandler implements
         // test code may use the test code of every other namespace
         $namespaces = \array_values($namespaces);
         foreach ($test_classes as $storage) {
-            if (!isset($public_classes[\strtolower($storage->name)])) {
-                $storage->internal = $namespaces;
-            }
+            $storage->internal = isset($global_classes[\strtolower($storage->name)]) ? ['\\'] : $namespaces;
         }
     }
 
