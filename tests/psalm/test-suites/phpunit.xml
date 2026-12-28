@@ -8,9 +8,11 @@
             <file>fixtures/CliOnly/TestSuiteListingFilesMarksOnlyThoseFiles/tests/listed.php</file>
             <directory>fixtures/CliOnly/TestSuiteDirectoryWildcardMarksFilesMatchingDirectories/tests/*/Feature</directory>
             <directory>fixtures/CliOnly/TestCaseImplementsInterfaceTestSuites/tests</directory>
-            <directory>fixtures/CliOnly/CodeOutsideTestSuitesCallingInterfaceTestSuitesReported/tests</directory>
-            <directory>fixtures/CliOnly/CodeOutsideTestSuitesCallingApiInterfaceTestSuites/tests</directory>
+            <directory>fixtures/CliOnly/CodeOutsideTestSuitesCallingInterfaceTestSuitesNotReported/tests</directory>
             <directory>fixtures/CliOnly/CodeCallingInterfaceOutsideTestSuitesNotReported/tests</directory>
+            <directory>fixtures/CliOnly/CodeTestSuitesCallsStaticMethodTestCase/tests</directory>
+            <directory>fixtures/CliOnly/InterfaceTestSuitesExtendsInterfaceOutsideTestSuites/tests</directory>
+            <directory>fixtures/CliOnly/TestCaseTestSuitesImplementsStaticMethodInterface/tests</directory>
             <directory>fixtures/Internal/TestCodeMayUseTestCodeAnotherNamespace/tests</directory>
         </testsuite>
     </testsuites>

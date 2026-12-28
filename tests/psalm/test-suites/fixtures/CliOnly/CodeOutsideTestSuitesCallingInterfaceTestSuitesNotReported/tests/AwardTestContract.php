@@ -1,8 +1,7 @@
 <?php
 
-namespace CliOnly\CodeOutsideTestSuitesCallingApiInterfaceTestSuites;
+namespace CliOnly\CodeOutsideTestSuitesCallingInterfaceTestSuitesNotReported;
 
-/** @api */
 interface AwardTestContract
 {
     public function testCanceledMemberKeepsAward(): void;
