@@ -667,3 +667,29 @@ Feature: Docblock metadata ignored by PHPUnit 12 and newer
       | IgnoredDocblockMetadata | PHPUnit 12 ignores the @group docblock tag, use #[Group] instead | 8    |
       | InvalidDocblock         | Unrecognised annotation @psalm-foo                               | 10   |
     And I see no other errors
+
+  Scenario: A test case that uses a trait Psalm cannot load is checked
+    Given I have the following code in "test.php"
+      """
+      <?php
+      namespace NS;
+
+      use PHPUnit\Framework\TestCase;
+
+      final class MyTestCase extends TestCase {
+        use Missing;
+
+        /**
+         * @group slow
+         */
+        public function testSlow(): void {
+          $this->assertTrue(true);
+        }
+      }
+      """
+    When I run Psalm on "test.php"
+    Then I see these errors
+      | Type                    | Message                                                          | Line |
+      | UndefinedTrait          | Trait NS\Missing does not exist                                  | 7    |
+      | IgnoredDocblockMetadata | PHPUnit 12 ignores the @group docblock tag, use #[Group] instead | 10   |
+    And I see no other errors
