@@ -239,6 +239,27 @@ final class OrderTest extends TestCase
 }
 ```
 
+### Taint analysis
+
+The [taint analysis](https://psalm.dev/docs/security_analysis/) doesn't follow test code: the directories of the test suites of `phpunit.xml`, and those of `autoload-dev` in `composer.json` around them. A directory stays in the analysis if `autoload` loads anything from it, since production code can run it then.
+
+```php
+// src/Signer.php
+hash_hmac('sha256', $text, $this->key); // no TaintedHardcodedSecret for the key below
+echo $_GET['name']; // TaintedHtml
+
+// tests/SignerTest.php
+new Signer('secret'); // not followed into src/
+```
+
+Set `trackTaintsInTests` to `true` (the default is `false`) to follow test code too.
+
+```xml
+<pluginClass class="Psalm\PhpUnitPlugin\Plugin">
+    <trackTaintsInTests value="true"/>
+</pluginClass>
+```
+
 ### Type narrowing
 
 Assertions narrow their arguments (`assertNotEmpty()` turns `?Customer` into `Customer`), also when that depends on the value of another argument.

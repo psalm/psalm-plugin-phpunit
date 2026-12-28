@@ -2,6 +2,7 @@
 
 namespace Psalm\PhpUnitPlugin;
 
+use Psalm\Config;
 use Psalm\PhpUnitPlugin\Issue\InvalidDataProvider;
 use Psalm\PhpUnitPlugin\Issue\MissingParentCall;
 use Psalm\PhpUnitPlugin\Issue\UnspecificBooleanAssertion;
@@ -9,6 +10,7 @@ use Psalm\PhpUnitPlugin\Issue\UnspecificCountAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEmptyAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificEqualsAssertion;
 use Psalm\PhpUnitPlugin\Issue\UnspecificNullAssertion;
+use Psalm\PhpUnitPlugin\PhpUnit\TestDirectories;
 use Psalm\Plugin\PluginEntryPointInterface;
 use Psalm\Plugin\PluginFileReads;
 use Psalm\Plugin\PluginFileReadsInterface;
@@ -39,7 +41,7 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
     #[\Override]
     public function getFileReads(?\SimpleXMLElement $config = null): PluginFileReads
     {
-        return PluginFileReads::only(['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist']);
+        return PluginFileReads::only(['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist', 'composer.json']);
     }
 
     #[\Override]
@@ -47,8 +49,16 @@ final class Plugin implements PluginEntryPointInterface, PluginFileReadsInterfac
     {
         $psalm->addStubFile(__DIR__ . '/../stubs/TestCase.phpstub');
 
+        $options = PluginConfig::fromXml($config);
+        if (!$options->trackTaintsInTests) {
+            $psalm_config = Config::getInstance();
+            foreach (TestDirectories::ofTestCodeOnly($psalm_config->base_dir) as $directory) {
+                $psalm_config->ignoreTaintsInDirectory($directory);
+            }
+        }
+
         $handlers = self::HANDLERS;
-        if (!PluginConfig::fromXml($config)->ensureOverrideAttributeOnFixtureMethods) {
+        if (!$options->ensureOverrideAttributeOnFixtureMethods) {
             $handlers[] = Hooks\FixtureMethodOverrideHandler::class;
         }
 

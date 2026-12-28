@@ -1,0 +1,10 @@
+<phpunit>
+    <testsuites>
+        <testsuite name="unit">
+            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Unit</directory>
+            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Support/Unit</directory>
+            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Shipped</directory>
+            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/src/Testing</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

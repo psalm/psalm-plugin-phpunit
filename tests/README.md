@@ -80,6 +80,7 @@ A suite is one `psalm.xml` and one Psalm run. Put the fixture in the suite that 
 | `override-attribute-option` | `ensureOverrideAttributeOnFixtureMethods` is `false` |
 | `test-suites` | code in and outside the test suites of `phpunit.xml` |
 | `internal` | test code is internal: keep test code in the `Tests` namespace, since the message names each one |
+| `taint` | the taint analysis, with a `composer.json` that tells test code from production code |
 | `api` | `markAllNonInternalCodeAsApi`, with dead code detection |
 
 - The version is a fake `PHPUnit\Runner\Version` in `tests/psalm/phpunit/`, loaded by the `autoloader` of the suite. The

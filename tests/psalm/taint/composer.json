@@ -1,0 +1,13 @@
+{
+    "autoload": {
+        "psr-4": {
+            "TestCodeIsLeftOutOfTheTaintAnalysis\\": "fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/src/"
+        },
+        "files": ["fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Shipped/functions.php"]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "TestCodeIsLeftOutOfTheTaintAnalysis\\Tests\\Support\\": "fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Support/"
+        }
+    }
+}
