@@ -1,6 +1,7 @@
 <phpunit>
     <testsuites>
         <testsuite name="unit">
+            <directory>fixtures/CliOnly/TestCaseImplementsInterfaceOutsideTestSuites/tests</directory>
             <directory>fixtures/CliOnly/TestSuiteFileCallsTestCaseTopLevelClosure/tests</directory>
             <directory>fixtures/CliOnly/ClosureTestSuiteFileBoundTestCaseCallsMethods/tests</directory>
             <directory>fixtures/CliOnly/FileOutsideTestSuitesCallingTestCaseReported/tests</directory>

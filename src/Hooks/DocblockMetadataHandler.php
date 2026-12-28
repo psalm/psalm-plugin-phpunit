@@ -75,6 +75,11 @@ final class DocblockMetadataHandler implements AfterClassLikeAnalysisInterface
 
         // The class docblocks of the traits a test case uses held metadata too.
         foreach ($class_storage->used_traits as $trait_name) {
+            // Psalm reports UndefinedTrait
+            if (!$codebase->classlike_storage_provider->has($trait_name)) {
+                continue;
+            }
+
             $trait_storage = $codebase->classlike_storage_provider->get($trait_name);
             $suppressions = Suppressions::of(
                 $trait_storage->location,

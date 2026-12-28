@@ -4,6 +4,10 @@ namespace PHPUnit\Framework;
 /**
  * Psalm reports a property that a test case leaves uninitialized, unless TestCaseHandler suppresses MissingConstructor
  * because setUp() or another initializer sets it.
+ *
+ * Only PHPUnit creates test cases, so whoever holds one runs from the command line.
+ *
+ * @psalm-cli-only-instances
  */
 abstract class TestCase extends Assert implements Test, SelfDescribing
 {

@@ -167,7 +167,7 @@ final class TestCaseHandler implements
         $test_paths = self::getTestSuitePaths($codebase->config->base_dir);
         foreach ($codebase->classlike_storage_provider->getAll() as $name => $storage) {
             if ($name === 'phpunit\framework\testcase') {
-                // The hooks test cases override (setUp(), tearDown()...) only run from the command line too
+                // The static hooks test cases override (setUpBeforeClass()...) only run from the command line too
                 $storage->cli_only = true;
                 continue;
             }
