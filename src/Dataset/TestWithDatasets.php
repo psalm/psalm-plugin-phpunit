@@ -77,7 +77,7 @@ final class TestWithDatasets
     /** The type of the data of a #[TestWithJson], or null when it is not an array. */
     public static function jsonType(Codebase $codebase, string $json, Aliases $aliases = new Aliases()): ?Union
     {
-        /** @var mixed $values */
+        /** @var array|scalar|null $values */
         $values = \json_decode($json, true);
 
         return \is_array($values)

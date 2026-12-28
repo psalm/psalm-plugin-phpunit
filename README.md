@@ -7,6 +7,8 @@
 <h1 align="center">Psalm PHPUnit plugin</h1>
 
 <p align="center">
+  <a href="https://packagist.org/packages/psalm/plugin-phpunit"><img src="https://img.shields.io/packagist/v/psalm/plugin-phpunit.svg" alt="Packagist version"></a>
+  <a href="https://packagist.org/packages/psalm/plugin-phpunit"><img src="https://img.shields.io/packagist/dt/psalm/plugin-phpunit.svg" alt="Packagist downloads"></a>
   <a href="https://github.com/psalm/psalm-plugin-phpunit/actions/workflows/ci.yml"><img src="https://github.com/psalm/psalm-plugin-phpunit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://shepherd.dev/github/psalm/psalm-plugin-phpunit"><img src="https://shepherd.dev/github/psalm/psalm-plugin-phpunit/coverage.svg" alt="Type coverage"></a>
 </p>
