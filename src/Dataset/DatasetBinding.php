@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Psalm\PhpUnitPlugin\Dataset;
 
 use Psalm\Codebase;
+use Psalm\Internal\Type\Comparator\UnionTypeComparator;
 use Psalm\Storage\FunctionLikeParameter;
 use Psalm\Storage\MethodStorage;
 use Psalm\Type;
@@ -193,11 +194,13 @@ final class DatasetBinding
         $param_type = $param->type ?? Type::getMixed();
 
         return $codebase->canTypeBeContainedByType(Type::getString($param->name), $key_type)
-            && $codebase->canTypeBeContainedByType(
+            && UnionTypeComparator::canBeContainedBy(
+                $codebase,
                 $value_type,
                 $method === null
                     ? $param_type
                     : TemplateInference::resolve($codebase, $method, $param_type, $value_type),
+                coerced_parts_match: true,
             );
     }
 }
