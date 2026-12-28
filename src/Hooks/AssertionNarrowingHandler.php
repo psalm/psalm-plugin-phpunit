@@ -31,6 +31,7 @@ use Psalm\Storage\Assertion\ArrayKeyDoesNotExist;
 use Psalm\Storage\Assertion\ArrayKeyExists;
 use Psalm\Storage\Assertion\DoesNotHaveExactCount;
 use Psalm\Storage\Assertion\Empty_;
+use Psalm\Storage\Assertion\HasAtLeastCount;
 use Psalm\Storage\Assertion\HasExactCount;
 use Psalm\Storage\Assertion\InArray;
 use Psalm\Storage\Assertion\IsGreaterThan;
@@ -237,7 +238,7 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
     }
 
     /**
-     * @param non-empty-array<string, non-empty-list<array{Assertion}>> $newTypes
+     * @param array<string, non-empty-list<array{Assertion}>> $newTypes
      * @return bool false if the assertions contradict the known types: the context stays the same then
      */
     private static function reconcile(
@@ -266,6 +267,20 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
             }
         }
 
+        $kept = [];
+        foreach ($newTypes as $varId => $assertions) {
+            foreach ($assertions as [$assertion]) {
+                $assertion = self::kept($varId, $assertion, $source);
+                if ($assertion !== null) {
+                    $kept[$varId][] = [$assertion];
+                }
+            }
+        }
+
+        if ($kept !== $newTypes) {
+            return self::reconcile($kept, $known, $context, $source);
+        }
+
         foreach ($changed as $varId => $_) {
             if (!isset($types[$varId])) {
                 continue;
@@ -282,6 +297,27 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
         $context->references_in_scope = $references;
 
         return true;
+    }
+
+    /**
+     * What an assertion says about the number of items of a property, or of a variable a closure captured by
+     * reference, may stop being true with the next call. Only a minimum is kept, as tests mostly add items.
+     */
+    private static function kept(string $varId, Assertion $assertion, StatementsAnalyzer $source): ?Assertion
+    {
+        $mayChange = \str_contains($varId, '->')
+            || \str_contains($varId, '::$')
+            || $source->isCapturedByReference(\explode('[', $varId)[0]);
+
+        return match (true) {
+            !$mayChange => $assertion,
+            $assertion instanceof HasExactCount => new HasAtLeastCount($assertion->count),
+            $assertion instanceof DoesNotHaveExactCount,
+            $assertion instanceof NotNonEmptyCountable,
+            $assertion instanceof Empty_,
+            $assertion instanceof ArrayKeyDoesNotExist => null,
+            default => $assertion,
+        };
     }
 
     /**

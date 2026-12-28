@@ -39,6 +39,6 @@ final class MyTestCase extends TestCase {
     assertType('non-empty-array<array-key, mixed>', $mixed);
     assertType('non-empty-array<array-key, string>', $names);
     assertType('array{b: int, ...<string, int>}', $union);
-    assertType('array<never, never>', $shared);
+    assertType('array<array-key, mixed>', $shared);
   }
 }

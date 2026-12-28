@@ -34,7 +34,7 @@ final class MyTestCase extends TestCase {
     assertType('array{x: array{k: int}}', $nested);
     assertType('list{array{id: int<1, max>}, ...<array{id: int}>}', $rows);
     assertType('array{k: int}', $data);
-    assertType('list{int}', $items);
-    assertType('list{int}', $shared);
+    assertType('non-empty-list<int>', $items);
+    assertType('non-empty-list<int>', $shared);
   }
 }

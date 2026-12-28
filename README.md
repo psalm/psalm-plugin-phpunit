@@ -246,6 +246,7 @@ $customer->name(); // no issue
 
 self::assertArrayHasKey('id', $row); // array{id?: int} becomes array{id: int}
 self::assertCount(2, $items); // list<Item> becomes list{Item, Item}
+self::assertCount(1, $order->items); // a property: list<Item> becomes non-empty-list<Item>
 self::assertEmpty($errors); // list<string> becomes array<never, never>
 self::assertContains($currency, ['EUR', 'USD']); // string becomes 'EUR'|'USD'
 self::assertGreaterThan(0, $total); // int becomes int<1, max>
