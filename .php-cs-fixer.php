@@ -25,10 +25,11 @@ return (new Config())
         (new Finder())
             ->in([
                 __DIR__ . '/src',
-                __DIR__ . '/tools/behat',
+                __DIR__ . '/tests',
             ])
             ->name('*.php')
-            ->exclude(['vendor', 'run'])
+            ->exclude(['phpt', 'psalter'])
+            ->notPath('~^psalm/[^/]+/(?:fixtures|support|autoloaded)/~')
             ->append([
                 __FILE__,
             ]),

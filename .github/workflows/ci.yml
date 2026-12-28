@@ -42,7 +42,7 @@ jobs:
                   path: |
                     ${{ steps.composer-cache.outputs.files_cache }}
                     ${{ steps.composer-cache.outputs.vcs_cache }}
-                  key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+                  key: ${{ runner.os }}-composer-${{ hashFiles('composer.json') }}
                   restore-keys: |
                     ${{ runner.os }}-composer-
 
@@ -82,7 +82,7 @@ jobs:
                   path: |
                     ${{ steps.composer-cache.outputs.files_cache }}
                     ${{ steps.composer-cache.outputs.vcs_cache }}
-                  key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+                  key: ${{ runner.os }}-composer-${{ hashFiles('composer.json') }}
                   restore-keys: |
                     ${{ runner.os }}-composer-
 
@@ -93,33 +93,6 @@ jobs:
 
             - name: Run PHP-CS-Fixer
               run: vendor/bin/php-cs-fixer check --format=checkstyle | cs2pr
-
-    test-static-analysis:
-        name: Run static analysis on the tests themselves
-        runs-on: ubuntu-latest
-        
-        steps:
-            - name: Checkout
-              uses: actions/checkout@v7
-
-            - name: Set up PHP
-              uses: shivammathur/setup-php@v2
-              with:
-                  php-version: 8.2
-                  tools: composer:v2
-                  coverage: none
-                  extensions: intl, mbstring, bcmath, sodium
-              env:
-                  fail-fast: true
-
-            - name: Install composer dependencies (high deps)
-              run: cd tools/behat && composer install
-
-            - name: Static analysis
-              run: cd tools/behat && vendor/bin/psalm
-
-            - name: Lint the Behat scenarios
-              run: php tools/behat/lint-features.php
 
     tests:
         name: Test on ${{matrix.php}} - ${{matrix.deps}} deps
@@ -158,18 +131,12 @@ jobs:
                   path: |
                     ${{ steps.composer-cache.outputs.files_cache }}
                     ${{ steps.composer-cache.outputs.vcs_cache }}
-                  key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
+                  key: ${{ runner.os }}-composer-${{ hashFiles('composer.json') }}
                   restore-keys: |
                     ${{ runner.os }}-composer-
 
             - name: Install composer dependencies (high deps)
               run: composer update --prefer-dist --no-interaction
-              if: ${{matrix.deps == 'high'}}
-              env:
-                  COMPOSER_ROOT_VERSION: dev-master
-
-            - name: Install composer tool dependencies (high deps)
-              run: cd tools/behat && composer update --prefer-dist --no-interaction
               if: ${{matrix.deps == 'high'}}
               env:
                   COMPOSER_ROOT_VERSION: dev-master
@@ -180,20 +147,8 @@ jobs:
               env:
                   COMPOSER_ROOT_VERSION: dev-master
 
-            - name: Install composer tool dependencies (low deps)
-              run: cd tools/behat && composer update --prefer-dist --no-interaction --prefer-stable --prefer-lowest
-              if: ${{matrix.deps == 'low'}}
-              env:
-                  COMPOSER_ROOT_VERSION: dev-master
-
             - name: Install composer dependencies (stable deps)
               run: composer update --prefer-dist --no-interaction --prefer-stable
-              if: ${{matrix.deps == 'stable'}}
-              env:
-                  COMPOSER_ROOT_VERSION: dev-master
-
-            - name: Install composer tool dependencies (stable deps)
-              run: cd tools/behat && composer update --prefer-dist --no-interaction --prefer-stable
               if: ${{matrix.deps == 'stable'}}
               env:
                   COMPOSER_ROOT_VERSION: dev-master
@@ -204,5 +159,12 @@ jobs:
             - name: Show PHPUnit version
               run: vendor/bin/phpunit --version
 
-            - name: Run tests
-              run: tools/behat/behat-parallel.sh
+            - name: Annotate failed fixtures
+              run: echo "::add-matcher::.github/psalm-tester-matcher.json"
+
+            - name: Run the psalm-tester suites
+              run: vendor/bin/psalm-tester run
+
+            - name: Run PHPUnit
+              if: ${{ !cancelled() }}
+              run: vendor/bin/phpunit

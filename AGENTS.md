@@ -11,15 +11,15 @@ Only what the code doesn't show belongs here. Don't describe classes, hooks or d
 
 ## Supported versions
 
-- PHPUnit 12 and newer, so attributes are the only metadata. Never add code, scenarios or fixtures for PHPUnit 11 and
+- PHPUnit 12 and newer, so attributes are the only metadata. Never add code or fixtures for PHPUnit 11 and
   older, nor read `@test`, `@dataProvider` and other docblock tags as metadata.
 - PHP 8.2 in `src/`: `psalm.phar`, which bundles the plugin, is built with it. CI starts at PHP 8.3, as PHPUnit 12
   requires it, so it doesn't catch PHP 8.3 syntax or functions.
 
 ### Psalm versions
 
-CI runs the scenarios on the lowest supported Psalm release (low deps), the newest one (stable deps) and dev-master
-(high deps). Run scenarios that are sensitive to the Psalm version (issue names, purity, stubs, hook events) on the
+CI runs the tests on the lowest supported Psalm release (low deps), the newest one (stable deps) and dev-master
+(high deps). Run fixtures that are sensitive to the Psalm version (issue names, purity, stubs, hook events) on the
 lowest release and dev-master.
 
 ## Fixing bugs and writing features
@@ -30,7 +30,7 @@ These come first, before every other rule here:
    (sibling hooks, other call sites, the stub), fix it there too.
 2. **Think through every way the change could cause bugs**: other callers, traits and inherited test cases, other PHP,
    PHPUnit and Psalm versions, analysis of a single file.
-3. **Add an explicit scenario for each of those cases**, not only for the reported bug.
+3. **Add an explicit fixture for each of those cases**, not only for the reported bug.
 
 A missed finding is acceptable, a false positive isn't. An issue without a fix is still reported, so a Psalter fix
 refuses any code that isn't the plain case.
@@ -38,7 +38,7 @@ refuses any code that isn't the plain case.
 ## No workarounds
 
 Never hide an issue instead of fixing it:
-- no `@psalm-suppress`, `issueHandlers` or baseline entries to dodge a problem, also not in a scenario's config or
+- no `@psalm-suppress`, `issueHandlers` or baseline entries to dodge a problem, also not in a suite's config or a
   fixture;
 - no suppressing purity issues (`Impure*`, `Missing*Annotation`, `ImmutableDependency`) from a hook: if Psalm's purity
   model is wrong for test code, fix it in vimeo/psalm;
@@ -58,40 +58,27 @@ If a proper fix is out of reach, say so and ask. List any workaround explicitly 
 - STDERR of the analysis gets swallowed. Debug with `file_put_contents('/path', ..., FILE_APPEND)` in the hook.
 - `--output-format=compact` prints `0 issues` or nothing for a clean run: judge it by the exit code.
 
-## Validating changes: CI, then a single scenario locally
+## Validating changes
 
 CI (`.github/workflows/ci.yml`) is the source of truth.
 
 Locally:
-- Install like CI: `COMPOSER_ROOT_VERSION=dev-master composer update --prefer-dist -n` at the root, and the same in
-  `tools/behat`, a separate composer project. That rewrites its tracked lock file:
-  `git checkout tools/behat/composer.lock` afterwards.
-- Behat runs the **root** `vendor/bin/psalm`, so a stale root `vendor/` changes the results. Check
-  `vendor/bin/psalm --version` before trusting one.
-- Run single scenarios (~2 s) while iterating, from `tools/behat`:
-  - `vendor/bin/behat ../../tests/acceptance/<Area>.feature:<line>`, with the line of the `Scenario:` header (any other
-    line prints only Behat's usage);
-  - `vendor/bin/behat --name 'Missing data provider is reported'`, a literal substring match. A regex needs delimiters.
-    Check that the output says `1 scenario`.
-- The full suite (`tools/behat/behat-parallel.sh`) at most once, right before pushing. No sweeps between iterations.
-- `vendor/bin/php-cs-fixer check`, `vendor/bin/psalm --no-cache` and `php tools/behat/lint-features.php` are cheap and
-  fine at any time.
+- Install like CI: `COMPOSER_ROOT_VERSION=dev-master composer update --prefer-dist -n`. A stale `vendor/` changes the
+  results, so check `vendor/bin/psalm --version` before trusting one.
+- `composer test` runs everything in seconds, `composer check` the code style and Psalm. Run both after each change.
 
 ## Tests
 
-The Behat scenarios in `tests/acceptance/` are the only test suite. Add a scenario to the file of its area.
+`tests/README.md` has the suites, the markers and the commands.
 
-- **Tests must assert the change.** Every scenario for the bug or feature itself must fail on the base branch and pass
-  on the PR. Prove it by running that single scenario on both. Scenarios that guard edge cases may pass on the base.
-- Ways a scenario silently asserts nothing:
-  - `I see no errors` for a missed issue: assert the issue with `I see these errors` and `I see no other errors`;
-  - `I see these errors` without `I see no other errors`;
-  - a `@psalm-suppress` in the fixture or a config step that hides the issue under test;
-  - dead code behaviour with plain `When I run Psalm` (it needs `with dead code detection`).
-- The step definitions, and the config and preamble of every scenario, are in `tools/behat/src/Context.php`.
-- The Background pins PHPUnit `12.0.0`, the lowest supported version, whatever is installed. A scenario for a newer one
-  overrides it. An attribute that the PHPUnit of the low deps job lacks needs a stub in `tools/behat/stubs/` and a
-  `Given PHPUnit declares ...` step.
+- **Tests must assert the change.** Every fixture for the bug or feature itself must fail on the base branch and pass
+  on the PR. Prove it by running that fixture on both. Fixtures that guard edge cases may pass on the base.
+- Ways a fixture silently asserts nothing:
+  - no marker for a missed issue, as it passes on the base;
+  - a marker without a text, as any issue of that type on the line matches;
+  - a `@psalm-suppress` or an `<issueHandlers>` entry that hides the issue under test;
+  - a behaviour of dead code, a PHPUnit version or a config in a suite without it.
+- psalm-tester exits with 2 for a mismatch, and with 255 when something was not checked.
 - Annotate fixtures for purity (#166): data providers `@psalm-pure`, mocked interfaces `@psalm-mutable` with
   `@psalm-impure` methods. Never suppress the `Missing*Annotation` issues instead.
 
@@ -122,17 +109,16 @@ The Behat scenarios in `tests/acceptance/` are the only test suite. Add a scenar
 
 - Do fixes, reviews and PR work in the main session. Spawn a subagent only when asked to or for a genuinely
   independent, bounded task, and say so first. To review several PRs, use one subagent with an ordered list.
-- Give each subagent its own worktree, and spell out the testing rules ("single scenarios only, no full suite, no
-  sweeps").
+- Give each subagent its own worktree.
 - Never use the Workflow tool unless explicitly asked for a workflow.
 
 ## Shell, worktrees and git
 
-- All worktrees share one stash list. Never use `git stash`. To run a new scenario without the change, reverse only the
+- All worktrees share one stash list. Never use `git stash`. To run a new fixture without the change, reverse only the
   source: `git diff "$(git merge-base origin/master HEAD)" -- src stubs > f.patch && git apply -R f.patch`, run, then
   `git apply f.patch`.
-- A worktree needs its **own real `vendor/`** at the root and in `tools/behat`. With a symlinked one, Composer's
-  autoloader loads the `src/` of the other checkout.
+- A worktree needs its **own real `vendor/`**. With a symlinked one, Composer's autoloader loads the `src/` of the
+  other checkout.
 - Keep worktrees and scratch repros outside the repository directory.
 - Commands must work in zsh and bash: quote globs meant for the tool, and brace variables before a colon
   (`"${b}:branch"`).

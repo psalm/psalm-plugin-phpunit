@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<psalm
+    errorLevel="1"
+    findUnusedCode="false"
+    findUnusedPsalmSuppress="true"
+    xmlns="https://getpsalm.org/schema/config"
+>
+    <projectFiles>
+        <directory name="fixtures"/>
+        <ignoreFiles>
+            <directory name="../../../vendor/phpspec/prophecy-phpunit"/>
+        </ignoreFiles>
+    </projectFiles>
+
+    <plugins>
+        <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
+    </plugins>
+
+    <issueHandlers>
+        <MissingClassConstType errorLevel="suppress"/>
+        <DeprecatedMethod errorLevel="suppress"/>
+    </issueHandlers>
+</psalm>

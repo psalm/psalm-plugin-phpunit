@@ -3,3 +3,5 @@ composer.lock
 vendor
 .claude/settings.local.json
 /.php-cs-fixer.cache
+.psalm-tester-*.xml
+/.phpunit.cache/
