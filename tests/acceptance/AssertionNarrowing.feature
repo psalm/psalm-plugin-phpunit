@@ -1000,3 +1000,140 @@ Feature: AssertionNarrowing
       """
     When I run Psalm
     Then I see no errors
+
+  Scenario: A contradicting assertion keeps a property without a declared type an array
+    Given I have the following code
+      """
+      final class App {
+        public function __construct(private readonly \stdClass $state) {}
+
+        public function run(): void {
+          $this->state->keys = ['a', 'b'];
+          $this->state->errors = [];
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testRun(): void {
+          $state = new \stdClass();
+          $app = new App($state);
+          $state->keys = [];
+          $state->errors = ['a'];
+          $app->run();
+          self::assertContains('a', $state->keys);
+          self::assertContains('b', $state->keys);
+          self::assertSame('b', $state->keys[1]);
+          self::assertEmpty($state->errors);
+          self::assertCount(0, $state->errors);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A contradicting assertion narrows mixed, an iterable and a union to an array
+    Given I have the following code
+      """
+      final class Queue {
+        public mixed $mixed = null;
+        /** @var iterable<string> */
+        public iterable $names = [];
+        /** @var array<string, int>|string */
+        public array|string $union = '';
+        public static mixed $shared = null;
+
+        public static function push(): void {
+          echo 'pushes to a queue';
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testPush(Queue $queue): void {
+          $queue->mixed = [];
+          $queue->names = ['a'];
+          $queue->union = ['a' => 1];
+          Queue::$shared = ['a'];
+          Queue::push();
+          self::assertCount(1, $queue->mixed);
+          self::assertCount(2, $queue->names);
+          self::assertArrayHasKey('b', $queue->union);
+          self::assertCount(0, Queue::$shared);
+          $mixed = $queue->mixed;
+          $names = $queue->names;
+          $union = $queue->union;
+          $shared = Queue::$shared;
+          /** @psalm-check-type-exact $mixed = non-empty-array<array-key, mixed> */
+          /** @psalm-check-type-exact $names = non-empty-array<array-key, string> */
+          /** @psalm-check-type-exact $union = array{b: int, ...<string, int>} */
+          /** @psalm-check-type-exact $shared = array<never, never> */
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A contradicting assertion does not keep the outdated int of a property without a declared type
+    Given I have the following code
+      """
+      final class App {
+        public function __construct(private readonly \stdClass $state) {}
+
+        public function run(): void {
+          $this->state->count = 7;
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testRun(): void {
+          $state = new \stdClass();
+          $app = new App($state);
+          $state->count = 0;
+          $app->run();
+          self::assertGreaterThan(5, $state->count);
+          self::assertSame(7, $state->count);
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
+  Scenario: A property set by a closure or a method of the test is not outdated
+    Given I have the following code
+      """
+      final class Bus {
+        /** @param \Closure(string): void $handler */
+        public static function dispatch(\Closure $handler): void {
+          $handler('x');
+        }
+      }
+
+      final class MyTestCase extends TestCase {
+        public function testClosure(): void {
+          $o = new \stdClass();
+          $o->result = null;
+          Bus::dispatch(static function (string $value) use ($o): void {
+            $o->result = $value;
+          });
+          self::assertSame('x', $o->result);
+          self::show($o->result);
+        }
+
+        public function testMethod(): void {
+          $o = new \stdClass();
+          $o->result = null;
+          self::fill($o);
+          self::assertSame('x', $o->result);
+          self::show($o->result);
+        }
+
+        private static function fill(\stdClass $o): void {
+          $o->result = 'x';
+        }
+
+        private static function show(string $value): void {
+          echo $value;
+        }
+      }
+      """
+    When I run Psalm
+    Then I see no errors

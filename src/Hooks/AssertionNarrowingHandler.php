@@ -36,6 +36,7 @@ use Psalm\Storage\Assertion\IsGreaterThanOrEqualTo;
 use Psalm\Storage\Assertion\IsLessThan;
 use Psalm\Storage\Assertion\IsLessThanOrEqualTo;
 use Psalm\Storage\Assertion\IsNotIdentical;
+use Psalm\Storage\Assertion\IsType;
 use Psalm\Storage\Assertion\NonEmptyCountable;
 use Psalm\Storage\Assertion\NotNonEmptyCountable;
 use Psalm\Type;
@@ -183,7 +184,6 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
 
         // The assertion always fails for the known type. A call may have changed the property where Psalm can't see it:
         // narrow what a new read of the property gives. If that fails too, a docblock is wrong: keep the known type.
-        // Also keep it for a union, as the test may have excluded some of its types before.
         $declared = clone $context;
         foreach ($properties as $propertyId => $property) {
             $known = $context->vars_in_scope[$propertyId] ?? null;
@@ -203,7 +203,13 @@ final class AssertionNarrowingHandler implements AfterCodebasePopulatedInterface
                     $builder->removeType($type);
                 }
             }
-            if (!$builder->isSingleAtomic()) {
+            if ($known->isArray() && !$builder->isArray()) {
+                // An array whose items changed is still an array. A declared array needs no assertion, which
+                // would turn a class-string-map into never.
+                $isArray = new IsType(new TArray([Type::getArrayKey(), Type::getMixed()]));
+                $newTypes[$propertyId] = [[$isArray], ...($newTypes[$propertyId] ?? [])];
+            } elseif (!$builder->isSingleAtomic()) {
+                // The test may have excluded some of the types before
                 return;
             }
             $declared->vars_in_scope[$propertyId] = $builder->freeze();
