@@ -77,7 +77,7 @@ final class MyTestCase extends TestCase {
     $intersection->method('find')->willReturn(4);
 
     $money = $this->createStub(Money::class);
-    // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Money::zero() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Money&static and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Unrelated"
+    // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Money::zero() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Money and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Unrelated"
     $money->method('zero')->willReturn(new Unrelated());
     // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Money::copy() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Money and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Unrelated"
     $money->method('copy')->willReturn(new Unrelated());
@@ -88,7 +88,7 @@ final class MyTestCase extends TestCase {
     $repo->method('find')->willReturn(3);
 
     $gaps = $this->createStub(Gaps::class);
-    // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Gaps::twin() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Gaps&static and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Unrelated"
+    // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Gaps::twin() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Gaps and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Unrelated"
     $gaps->method('twin')->willReturn(new Unrelated());
     // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Gaps::up() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Root and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Unrelated"
     $gaps->method('up')->willReturn(new Unrelated());
@@ -100,6 +100,12 @@ final class MyTestCase extends TestCase {
     $gaps->method('dnf')->willReturn('one');
     // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Gaps::primitive() has the return type scalar and can never return array<never, never>"
     $gaps->method('primitive')->willReturn([]);
+
+    $root = $this->createStub(Root::class);
+    // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Root::optional() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Root|null and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Unrelated"
+    $root->method('optional')->willReturn(new Unrelated());
+    // error: InvalidArgument "Mocked method MockMethod\WillReturnValueMethodCanNeverReturnReported\Root::either() has the return type MockMethod\WillReturnValueMethodCanNeverReturnReported\Root|int and can never return MockMethod\WillReturnValueMethodCanNeverReturnReported\Money&PHPUnit\Framework\MockObject\Stub"
+    $root->method('either')->willReturn($money);
   }
 }
 
@@ -110,7 +116,13 @@ trait Twins {
 }
 
 /** @psalm-immutable */
-class Root {}
+class Root {
+  /** @psalm-mutation-free */
+  public function optional(): ?static { return $this; }
+
+  /** @psalm-mutation-free */
+  public function either(): static|int { return $this; }
+}
 
 /** @psalm-immutable */
 final class Gaps extends Root {
