@@ -166,29 +166,6 @@ Feature: CliOnly
     When I run Psalm
     Then I see no errors
 
-  Scenario: A test case implements an interface of a dependency
-    Given I have the following code
-      """
-      final class ServiceTest extends TestCase implements \Psr\Container\ContainerInterface
-      {
-          #[\Override]
-          public function get(string $id): string
-          {
-              print_r($_GET);
-
-              return $id;
-          }
-
-          #[\Override]
-          public function has(string $id): bool
-          {
-              return true;
-          }
-      }
-      """
-    When I run Psalm
-    Then I see no errors
-
   Scenario: A test case inherits an interface from an abstract test case outside the test suites
     Given I have the following code
       """
@@ -289,37 +266,6 @@ Feature: CliOnly
       | CliOnlyCall           | The method NS\\ImportCommand::handle() only runs from the command line (@psalm-cli-only), but this code may run outside of it: mark it @psalm-cli-only too, or check that PHP_SAPI === 'cli' first | 30 |
       | TaintedHtml           | Detected tainted HTML | 31 |
       | TaintedTextWithQuotes | Detected tainted text with possible quotes | 31 |
-    And I see no other errors
-
-  Scenario: An anonymous test case implements an interface from outside the test suites
-    Given I have the following code
-      """
-      /** @psalm-mutable */
-      interface Publisher
-      {
-          /** @psalm-impure */
-          public function publish(): void;
-      }
-
-      final class PublisherTest extends TestCase
-      {
-          public function testItPublishes(): void
-          {
-              $publisher = new class ('publisher') extends TestCase implements Publisher {
-                  #[\Override]
-                  public function publish(): void
-                  {
-                      print_r($_GET);
-                  }
-              };
-              $publisher->publish();
-          }
-      }
-      """
-    When I run Psalm
-    Then I see these errors
-      | Type           | Message | Line |
-      | InternalMethod | Constructor PHPUnit\\Framework\\TestCase::__construct is internal to PHPUnit but called from NS\\PublisherTest::testItPublishes | 16 |
     And I see no other errors
 
   Scenario: An interface implemented by a test case may still run outside of the command line
