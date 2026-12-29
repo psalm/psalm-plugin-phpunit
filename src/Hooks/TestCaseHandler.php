@@ -299,6 +299,29 @@ final class TestCaseHandler implements
     }
 
     /**
+     * The outermost directories named `test` or `tests` that hold the test suites. A test suite elsewhere, such as in
+     * `modules/`, may share its directory with production code.
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public static function getTestDirectories(string $base_dir): array
+    {
+        $pattern = '~^' . \preg_quote((string) \realpath($base_dir), '~') . '[\\\\/](?:.+?[\\\\/])??tests?(?=[\\\\/]|$)~i';
+
+        $directories = [];
+        foreach (self::getTestSuitePaths($base_dir) as $path) {
+            // a wildcard may match a file, which PHPUnit ignores
+            if (\is_dir($path) && \preg_match($pattern, $path, $matches) === 1) {
+                $directories[] = $matches[0];
+            }
+        }
+
+        return \array_values(\array_unique($directories));
+    }
+
+    /**
      * The extensions in the PHPUnit configuration PHPUnit would use, which it creates itself.
      *
      * @return array<lowercase-string, true>

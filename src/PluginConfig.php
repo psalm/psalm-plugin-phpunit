@@ -14,12 +14,14 @@ final class PluginConfig
     /** @psalm-mutation-free */
     private function __construct(
         public readonly bool $ensureOverrideAttributeOnFixtureMethods,
+        public readonly bool $trackTaintsInTests,
     ) {}
 
     public static function fromXml(?\SimpleXMLElement $config): self
     {
         return new self(
             ensureOverrideAttributeOnFixtureMethods: self::bool($config, 'ensureOverrideAttributeOnFixtureMethods', true),
+            trackTaintsInTests: self::bool($config, 'trackTaintsInTests', false),
         );
     }
 

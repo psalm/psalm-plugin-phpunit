@@ -17,7 +17,7 @@
         "php": ">=8.2",
         "ext-simplexml": "*",
         "psalm/psalm-plugin-api": "^0.5.9",
-        "vimeo/psalm": "^7.57 || dev-master"
+        "vimeo/psalm": "^7.58 || dev-master"
     },
     "require-dev": {
         "alies-dev/psalm-tester": "dev-feat/tester-1.1-adoption as 1.0.0",
