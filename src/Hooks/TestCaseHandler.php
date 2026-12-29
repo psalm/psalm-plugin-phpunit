@@ -374,13 +374,15 @@ final class TestCaseHandler implements
                 $path = $base_dir . \DIRECTORY_SEPARATOR . $path;
             }
 
-            // PHPUnit expands wildcards in the paths of directories, and only to directories
-            $matches = $node->getName() === 'file' ? [$path] : \glob($path, \GLOB_NOSORT | \GLOB_ONLYDIR);
-            if ($matches === false) {
-                continue;
+            if ($node->getName() === 'file') {
+                $matches = \is_file($path) ? [$path] : [];
+            } else {
+                // PHPUnit expands wildcards to directories only. `tests/**` includes `tests` itself, unlike in glob()
+                $path = (string) \preg_replace('~(?:[\\\\/]\*\*(?:[\\\\/]\*)?)+[\\\\/]?$~', '', $path);
+                $matches = \glob($path, \GLOB_NOSORT | \GLOB_ONLYDIR);
             }
 
-            foreach ($matches as $match) {
+            foreach ($matches === false ? [] : $matches as $match) {
                 $real_path = \realpath($match);
                 if ($real_path !== false) {
                     $paths[] = $real_path;
