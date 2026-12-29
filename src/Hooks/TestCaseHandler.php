@@ -312,7 +312,8 @@ final class TestCaseHandler implements
 
         $directories = [];
         foreach (self::getTestSuitePaths($base_dir) as $path) {
-            if (\preg_match($pattern, $path, $matches) === 1 && \is_dir($matches[0])) {
+            // a wildcard may match a file, which PHPUnit ignores
+            if (\is_dir($path) && \preg_match($pattern, $path, $matches) === 1) {
                 $directories[] = $matches[0];
             }
         }
@@ -364,8 +365,8 @@ final class TestCaseHandler implements
         }
 
         $paths = [];
-        foreach ($nodes as $node) {
-            $path = \trim((string) $node);
+        foreach ($nodes as $path) {
+            $path = \trim((string) $path);
             if ($path === '') {
                 continue;
             }
@@ -374,15 +375,13 @@ final class TestCaseHandler implements
                 $path = $base_dir . \DIRECTORY_SEPARATOR . $path;
             }
 
-            if ($node->getName() === 'file') {
-                $matches = \is_file($path) ? [$path] : [];
-            } else {
-                // PHPUnit expands wildcards to directories only. `tests/**` includes `tests` itself, unlike in glob()
-                $path = (string) \preg_replace('~(?:[\\\\/]\*\*(?:[\\\\/]\*)?)+[\\\\/]?$~', '', $path);
-                $matches = \glob($path, \GLOB_NOSORT | \GLOB_ONLYDIR);
+            // PHPUnit expands wildcards in the paths of test suites
+            $matches = \glob($path, \GLOB_NOSORT);
+            if ($matches === false) {
+                continue;
             }
 
-            foreach ($matches === false ? [] : $matches as $match) {
+            foreach ($matches as $match) {
                 $real_path = \realpath($match);
                 if ($real_path !== false) {
                     $paths[] = $real_path;
