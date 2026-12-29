@@ -190,7 +190,7 @@ final class TestCaseHandler implements
     }
 
     /**
-     * Only PHPUnit loads the classes and functions of the test suites.
+     * Only PHPUnit loads the classes and functions of the test suites. Other code may use those marked @api.
      */
     private static function markTestSuitesCliOnly(Codebase $codebase): void
     {
@@ -207,12 +207,19 @@ final class TestCaseHandler implements
             }
 
             foreach ($file_storage->functions as $function_storage) {
-                $function_storage->cli_only_loaded = true;
+                if (!$function_storage->public_api) {
+                    $function_storage->cli_only_loaded = true;
+                }
             }
 
             foreach ($file_storage->classlikes_in_file as $class_name) {
-                if ($codebase->classlike_storage_provider->has($class_name)) {
-                    $codebase->classlike_storage_provider->get($class_name)->cli_only_loaded = true;
+                if (!$codebase->classlike_storage_provider->has($class_name)) {
+                    continue;
+                }
+
+                $storage = $codebase->classlike_storage_provider->get($class_name);
+                if (!$storage->public_api) {
+                    $storage->cli_only_loaded = true;
                 }
             }
         }
