@@ -17,28 +17,21 @@ function preview(): string
     return PreviewTest::render(); // error: CliOnlyCall "PreviewTest::render() only runs from the command line"
 }
 
-trait CreatesPreview
+abstract class PreviewFactory
 {
-    public function preview(): object
+    public object $preview;
+
+    public function __construct()
     {
-        return new class {
-            public function show(): string
+        $this->preview = new class {
+            public function __construct()
             {
-                return PreviewTest::render(); // error: CliOnlyCall "PreviewTest::render() only runs from the command line"
+                PreviewTest::render();
             }
         };
     }
 }
 
-final class Helper
+final class Helper extends PreviewFactory
 {
-    public function preview(): object
-    {
-        return new class {
-            public function show(): string
-            {
-                return PreviewTest::render();
-            }
-        };
-    }
 }

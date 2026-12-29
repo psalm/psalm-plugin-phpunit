@@ -13,8 +13,3 @@ final class PreviewTest extends TestCase
         return 'preview';
     }
 }
-
-final class Page
-{
-    use CreatesPreview;
-}

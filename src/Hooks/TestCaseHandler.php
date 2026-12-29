@@ -207,7 +207,9 @@ final class TestCaseHandler implements
             }
 
             foreach ($file_storage->functions as $function_storage) {
-                $function_storage->cli_only_loaded = !$function_storage->public_api;
+                if (!$function_storage->public_api) {
+                    $function_storage->cli_only_loaded = true;
+                }
             }
 
             foreach ($file_storage->classlikes_in_file as $class_name) {
@@ -216,8 +218,7 @@ final class TestCaseHandler implements
                 }
 
                 $storage = $codebase->classlike_storage_provider->get($class_name);
-                // an anonymous class runs where the code creating it does, which may be a method of an @api class
-                if (!$storage->public_api && !$storage->anonymous) {
+                if (!$storage->public_api) {
                     $storage->cli_only_loaded = true;
                 }
             }
