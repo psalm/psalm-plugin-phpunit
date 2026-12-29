@@ -11,6 +11,7 @@
             <directory>fixtures/CliOnly/CodeOutsideTestSuitesCallingInterfaceTestSuitesNotReported/tests</directory>
             <directory>fixtures/CliOnly/CodeCallingInterfaceOutsideTestSuitesNotReported/tests</directory>
             <directory>fixtures/CliOnly/CodeTestSuitesCallsStaticMethodTestCase/tests</directory>
+            <directory>fixtures/CliOnly/ApiCodeTestSuitesMayRunOutsideCommandLine/tests</directory>
             <directory>fixtures/CliOnly/InterfaceTestSuitesExtendsInterfaceOutsideTestSuites/tests</directory>
             <directory>fixtures/CliOnly/TestCaseTestSuitesImplementsStaticMethodInterface/tests</directory>
             <directory>fixtures/Internal/TestCodeMayUseTestCodeAnotherNamespace/tests</directory>
