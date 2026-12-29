@@ -241,7 +241,7 @@ final class OrderTest extends TestCase
 
 ### Taint analysis
 
-The [taint analysis](https://psalm.dev/docs/security_analysis/) doesn't follow test code: the directories of the test suites of `phpunit.xml`, and those of `autoload-dev` in `composer.json` around them. A directory stays in the analysis if `autoload` loads anything from it, since production code can run it then.
+The [taint analysis](https://psalm.dev/docs/security_analysis/) doesn't follow test code: the directories named `tests` or `test` that hold a test suite of `phpunit.xml`.
 
 ```php
 // src/Signer.php

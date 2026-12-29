@@ -2,9 +2,8 @@
     <testsuites>
         <testsuite name="unit">
             <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Unit</directory>
-            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Support/Unit</directory>
-            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/tests/Shipped</directory>
-            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/src/Testing</directory>
+            <directory suffix="ModuleTest.php">fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/modules</directory>
+            <directory>fixtures/TestCodeIsLeftOutOfTheTaintAnalysis/modules/*/tests</directory>
         </testsuite>
     </testsuites>
 </phpunit>

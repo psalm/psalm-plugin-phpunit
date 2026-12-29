@@ -1,6 +1,6 @@
 <?php
 
-// outside the test suites, in a directory of `autoload-dev` that holds one
+// outside the test suites, in the `tests` directory that holds them
 
 namespace TestCodeIsLeftOutOfTheTaintAnalysis\Tests\Support;
 

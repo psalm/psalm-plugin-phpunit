@@ -1,8 +1,8 @@
 <?php
 
-// a test suite directory with a file that `autoload` loads
+// a test suite directory that may hold production code
 
-namespace TestCodeIsLeftOutOfTheTaintAnalysis\Tests\Shipped;
+namespace TestCodeIsLeftOutOfTheTaintAnalysis\Modules;
 
 use TestCodeIsLeftOutOfTheTaintAnalysis\Page;
 
