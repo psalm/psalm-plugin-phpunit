@@ -312,7 +312,7 @@ final class TestCaseHandler implements
 
         $directories = [];
         foreach (self::getTestSuitePaths($base_dir) as $path) {
-            if (\preg_match($pattern, $path, $matches) === 1) {
+            if (\preg_match($pattern, $path, $matches) === 1 && \is_dir($matches[0])) {
                 $directories[] = $matches[0];
             }
         }
@@ -364,8 +364,8 @@ final class TestCaseHandler implements
         }
 
         $paths = [];
-        foreach ($nodes as $path) {
-            $path = \trim((string) $path);
+        foreach ($nodes as $node) {
+            $path = \trim((string) $node);
             if ($path === '') {
                 continue;
             }
@@ -374,8 +374,8 @@ final class TestCaseHandler implements
                 $path = $base_dir . \DIRECTORY_SEPARATOR . $path;
             }
 
-            // PHPUnit expands wildcards in the paths of test suites
-            $matches = \glob($path, \GLOB_NOSORT);
+            // PHPUnit expands wildcards in the paths of directories, and only to directories
+            $matches = $node->getName() === 'file' ? [$path] : \glob($path, \GLOB_NOSORT | \GLOB_ONLYDIR);
             if ($matches === false) {
                 continue;
             }
