@@ -16,6 +16,7 @@ use Psalm\Issue\UndefinedMethod;
 use Psalm\IssueBuffer;
 use Psalm\NodeTypeProvider;
 use Psalm\PhpUnitPlugin\PhpUnit\MockedReturnType;
+use Psalm\PhpUnitPlugin\PhpUnit\PhpUnitVersion;
 use Psalm\Plugin\EventHandler\AfterExpressionAnalysisInterface;
 use Psalm\Plugin\EventHandler\AfterMethodCallAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterExpressionAnalysisEvent;
@@ -71,6 +72,11 @@ final class MockMethodHandler implements AfterExpressionAnalysisInterface, After
     {
         $call = $event->getExpr();
         if (!$call instanceof MethodCall || !self::isNamed($call, 'method')) {
+            return null;
+        }
+
+        // addMethods() and setMethods() of its MockBuilder give a double methods that the class doesn't have
+        if (PhpUnitVersion::isOlderThan12()) {
             return null;
         }
 

@@ -6,11 +6,22 @@ namespace Psalm\PhpUnitPlugin\PhpUnit;
 
 use PHPUnit\Runner\Version;
 
-/** What differs between the supported versions of PHPUnit. */
+/** What differs between the versions of PHPUnit. */
 final class PhpUnitVersion
 {
+    private static ?bool $isOlderThan12 = null;
     private static ?bool $reportsTooManyDatasetValues = null;
     private static ?bool $stopsCollectingDependencyValuesEarly = null;
+
+    /**
+     * Composer keeps the plugin away from PHPUnit 11 and older, but not if Psalm has its own directory or is a phar.
+     * The plugin then leaves out what only holds for PHPUnit 12. An unknown version is not an old one.
+     */
+    public static function isOlderThan12(): bool
+    {
+        return self::$isOlderThan12 ??= \class_exists(Version::class)
+            && \version_compare(Version::id(), '12', '<');
+    }
 
     /** Since 12.2, PHPUnit warns about a dataset with more values than the test has parameters. */
     public static function reportsTooManyDatasetValues(): bool
@@ -34,10 +45,10 @@ final class PhpUnitVersion
             return self::$stopsCollectingDependencyValuesEarly = true;
         }
 
-        return self::$stopsCollectingDependencyValuesEarly = match (Version::majorVersionNumber()) {
-            12 => \version_compare(Version::id(), '12.5.40', '<'),
-            13 => \version_compare(Version::id(), '13.4.3', '<'),
-            default => false,
-        };
+        // PHPUnit 9 has no Version::majorVersionNumber()
+        $version = Version::id();
+
+        return self::$stopsCollectingDependencyValuesEarly = \version_compare($version, '12.5.40', '<')
+            || (\version_compare($version, '13', '>=') && \version_compare($version, '13.4.3', '<'));
     }
 }

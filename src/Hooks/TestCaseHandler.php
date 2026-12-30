@@ -182,6 +182,10 @@ final class TestCaseHandler implements
 
             if (self::hasInitializers($codebase, $storage)) {
                 $storage->suppressed_issues[] = 'MissingConstructor';
+                // Psalm reports this one instead for a constructor that isn't the one of the stub
+                if (PhpUnitVersion::isOlderThan12()) {
+                    $storage->suppressed_issues[] = 'PropertyNotSetInConstructor';
+                }
             }
         }
 
@@ -459,6 +463,21 @@ final class TestCaseHandler implements
             $class_storage->sealed_methods = false;
         }
 
+        // The stub has the constructor of PHPUnit 12. Older ones take other arguments and may be overridden.
+        $constructor = $class_storage->methods['__construct'] ?? null;
+        if (
+            $constructor !== null
+            && \strtolower($class_storage->name) === 'phpunit\\framework\\testcase'
+            && PhpUnitVersion::isOlderThan12()
+        ) {
+            $class_storage->preserve_constructor_signature = false;
+            $constructor->final = false;
+            $constructor->variadic = true;
+            $constructor->cli_only = true;
+            $constructor->required_param_count = 0;
+            $constructor->setParams([]);
+        }
+
         $metadata = (array) ($class_storage->custom_metadata[__NAMESPACE__] ?? []);
         $before = self::getBeforeMethods($class_storage, $class_node, $aliases);
         if ($before !== []) {
@@ -469,12 +488,16 @@ final class TestCaseHandler implements
         $file_storage = $codebase->file_storage_provider->get($file_path);
 
         $with_metadata = [];
+        $docblock_providers = [];
         foreach ($class_node->getMethods() as $method) {
             // any attribute: at analysis, the aliases also hold the imports written after the class
             if ($method->attrGroups === [] && !DocblockSpecials::mayHoldTags($method)) {
                 continue;
             }
             $with_metadata[$method->name->toLowerString()] = true;
+            if (PhpUnitVersion::isOlderThan12() && DocblockSpecials::mayHoldTags($method)) {
+                $docblock_providers[$method->name->toLowerString()] = DocblockSpecials::dataProviders($method);
+            }
 
             $providers = self::getDataProviders($method, $aliases, $class_storage);
             foreach ($providers as $provider) {
@@ -508,6 +531,9 @@ final class TestCaseHandler implements
 
         // a stub and the file it refines are visited into the same storage, the set covers both
         $metadata['with_metadata'] = $with_metadata + (array) ($metadata['with_metadata'] ?? []);
+        if ($docblock_providers !== []) {
+            $metadata['docblock_providers'] = $docblock_providers;
+        }
         $class_storage->custom_metadata[__NAMESPACE__] = $metadata;
     }
 
@@ -535,6 +561,14 @@ final class TestCaseHandler implements
             return null;
         }
 
+        // PHPUnit 12 made the constructor final
+        if (PhpUnitVersion::isOlderThan12()) {
+            $codebase->methodExists(
+                $class_storage->name . '::__construct',
+                calling_method_id: 'PHPUnit\Framework\TestSuite::run',
+            );
+        }
+
         $methods_with_metadata = [];
         foreach ($class_storage->declaring_method_ids as $method_name_lc => $declaring_method_id) {
             $declaring_method_class = $declaring_method_id->fq_class_name;
@@ -557,6 +591,8 @@ final class TestCaseHandler implements
             if (!$method_storage->location) {
                 continue;
             }
+
+            self::useDocblockMetadata($codebase, $class_storage, $declaring_method_id, $method_storage->location);
 
             // The class declaring an inherited test does not see the providers its descendants implement
             if (!$declaring_class_storage->is_trait && $declaring_class_storage->name !== $class_storage->name) {
@@ -1096,7 +1132,10 @@ final class TestCaseHandler implements
             }
 
             $seen[$method] = true;
-            if (PhpUnitAttribute::of($stmt_method, $aliases, Before::class) !== []) {
+            if (
+                PhpUnitAttribute::of($stmt_method, $aliases, Before::class) !== []
+                || (PhpUnitVersion::isOlderThan12() && DocblockSpecials::hasBeforeTag($stmt_method))
+            ) {
                 $before[$method] = true;
             }
         }
@@ -1367,6 +1406,37 @@ final class TestCaseHandler implements
 
         /** @var array<lowercase-string, true> */
         return $metadata['with_metadata'] ?? [];
+    }
+
+    /**
+     * PHPUnit 11 and older run the methods with metadata in their docblock, and the providers named there. Nothing is
+     * reported about these tags.
+     */
+    private static function useDocblockMetadata(
+        Codebase $codebase,
+        ClassLikeStorage $class,
+        MethodIdentifier $method_id,
+        CodeLocation $location,
+    ): void {
+        $storage = $codebase->classlike_storage_provider->get($method_id->fq_class_name);
+        /** @var array{docblock_providers?: array<lowercase-string, list<string>>} $metadata only with an old PHPUnit */
+        $metadata = (array) ($storage->custom_metadata[__NAMESPACE__] ?? []);
+        $providers = $metadata['docblock_providers'][$method_id->method_name] ?? null;
+        if ($providers === null) {
+            return;
+        }
+
+        $codebase->methodExists((string) $method_id, calling_method_id: 'PHPUnit\Framework\TestSuite::run');
+
+        foreach ($providers as $provider) {
+            $target = \str_contains($provider, '::') ? \ltrim($provider, '\\') : $class->name . '::' . $provider;
+            $provider_id = $codebase->classOrInterfaceOrEnumExists(\explode('::', $target)[0], $location)
+                ? $codebase->getDeclaringMethodId($target)
+                : null;
+            if ($provider_id !== null) {
+                $codebase->methodExists($provider_id, calling_method_id: (string) $method_id);
+            }
+        }
     }
 
     /**

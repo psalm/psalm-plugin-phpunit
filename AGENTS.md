@@ -12,7 +12,9 @@ Only what the code doesn't show belongs here. Don't describe classes, hooks or d
 ## Supported versions
 
 - PHPUnit 12 and newer, so attributes are the only metadata. Never add code or fixtures for PHPUnit 11 and
-  older, nor read `@test`, `@dataProvider` and other docblock tags as metadata.
+  older, nor read `@test`, `@dataProvider` and other docblock tags as metadata. The one exception is
+  `PhpUnitVersion::isOlderThan12()`: a Psalm in its own directory enables the plugin next to any PHPUnit, where it must
+  not crash or report what only holds for PHPUnit 12 (suite `phpunit-9.6.39-dead-code`). Don't add checks there.
 - PHP 8.2 in `src/`: `psalm.phar`, which bundles the plugin, is built with it. CI starts at PHP 8.3, as PHPUnit 12
   requires it, so it doesn't catch PHP 8.3 syntax or functions.
 
