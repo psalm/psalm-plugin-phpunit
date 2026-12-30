@@ -23,3 +23,26 @@ Example: `fix(mocks): report undefined methods on unions of mocks`
 `feat` and `!` raise the minor version, everything else the patch version.
 
 Three labels change the release notes: `release:removed` and `release:deprecation` move the PR to a section of that name, `release:skip-changelog` leaves it out.
+
+## Ecosystem diff
+
+A pull request that changes `src/`, `stubs/`, `composer.json` or the workflow of the check runs [psalm/ecosystem-diff](https://github.com/psalm/ecosystem-diff): Psalm analyses the tests of real projects with the plugin of the base and of the head. The projects are in `tests/ecosystem/apps.yml`, and the automatic run takes only the group `default`. One comment shows the issues that were added, removed and changed. A difference never fails the check, so read samples and decide whether each change is intended.
+
+A member, owner or collaborator can run other projects with a comment on the pull request:
+
+```text
+/ecosystem-diff        the group `default` and the projects that fit the changed files
+/ecosystem-diff mocks  also the group `mocks`
+/ecosystem-diff all    every project
+/ecosystem-diff help   lists all names
+```
+
+The same check runs on your machine. It needs git, PHP, Composer and [yq](https://github.com/mikefarah/yq) 4, and it measures committed changes only.
+
+```bash
+tests/ecosystem/run <branch>                 # the branch against its merge base with master
+tests/ecosystem/run --apps default <branch>  # the selection of the automatic run
+tests/ecosystem/run --self-check <ref>       # one commit as both sides, exit code 0 without a difference
+```
+
+No difference proves something only when a project uses the feature that you changed. When none does, only a fixture proves the change.
