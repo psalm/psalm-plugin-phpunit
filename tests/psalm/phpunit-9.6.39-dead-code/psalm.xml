@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<psalm
+    errorLevel="1"
+    findUnusedCode="true"
+    findUnusedPsalmSuppress="true"
+    autoloader="../phpunit/9.6.39.php"
+    xmlns="https://getpsalm.org/schema/config"
+>
+    <projectFiles>
+        <directory name="fixtures"/>
+    </projectFiles>
+
+    <plugins>
+        <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
+    </plugins>
+
+    <stubs>
+        <file name="../phpunit/AddMethods.phpstub"/>
+    </stubs>
+
+    <issueHandlers>
+        <MissingClassConstType errorLevel="suppress"/>
+        <DeprecatedMethod errorLevel="suppress"/>
+    </issueHandlers>
+</psalm>

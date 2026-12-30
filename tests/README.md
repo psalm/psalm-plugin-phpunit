@@ -70,6 +70,7 @@ A suite is one `psalm.xml` and one Psalm run. Put the fixture in the suite that 
 |---|---|
 | `default` | PHPUnit 12.0.0, no dead code detection |
 | `dead-code` | the same with dead code detection |
+| `phpunit-9.6.39-dead-code` | an unsupported PHPUnit, with dead code detection: no crash and no issues that only hold for PHPUnit 12 |
 | `phpunit-12.5.39` | behaviour since PHPUnit 12.2, such as the warning about surplus values, and `validateArgumentCount` |
 | `phpunit-12.5.40`, `phpunit-12.5.40-dead-code` | PHPUnit 12 after its change in collecting dependency values |
 | `phpunit-13.4.2` | PHPUnit 13, `#[DataProviderClosure]` and `skipWhenEmpty` |

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Psalm\PhpUnitPlugin\PhpUnit;
 
 use PhpParser\Node;
+use PhpParser\Node\Stmt\ClassMethod;
 use Psalm\DocComment;
 
 final class DocblockSpecials
@@ -34,6 +35,24 @@ final class DocblockSpecials
         }
 
         return $lines;
+    }
+
+    /** @return list<string> the providers PHPUnit 11 and older read, as `method` or `Class::method` */
+    public static function dataProviders(ClassMethod $method): array
+    {
+        \preg_match_all(
+            '/@dataProvider\s+([\w.:\\\\\x7f-\xff-]+)/',
+            $method->getDocComment()?->getText() ?? '',
+            $matches,
+        );
+
+        return $matches[1];
+    }
+
+    /** Whether PHPUnit 11 and older run the method before each test because of its docblock. */
+    public static function hasBeforeTag(ClassMethod $method): bool
+    {
+        return \preg_match('/@before\b/', $method->getDocComment()?->getText() ?? '') === 1;
     }
 
     /** Whether the docblock of the node may hold PHPUnit metadata. Without it, of() finds nothing. */

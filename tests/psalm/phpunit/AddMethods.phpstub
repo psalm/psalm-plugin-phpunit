@@ -1,0 +1,15 @@
+<?php
+
+namespace PHPUnit\Framework\MockObject;
+
+/** @template MockedType of object */
+final class MockBuilder
+{
+    /**
+     * @param list<non-empty-string> $methods
+     * @return $this
+     */
+    public function addMethods(array $methods): self
+    {
+    }
+}

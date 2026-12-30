@@ -11,6 +11,7 @@ use Psalm\IssueBuffer;
 use Psalm\PhpUnitPlugin\Issue\IgnoredDocblockMetadata;
 use Psalm\PhpUnitPlugin\Issue\Suppressions;
 use Psalm\PhpUnitPlugin\PhpUnit\DocblockSpecials;
+use Psalm\PhpUnitPlugin\PhpUnit\PhpUnitVersion;
 use Psalm\Plugin\EventHandler\AfterClassLikeAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterClassLikeAnalysisEvent;
 
@@ -63,7 +64,10 @@ final class DocblockMetadataHandler implements AfterClassLikeAnalysisInterface
         $codebase = $event->getCodebase();
         $source = $event->getStatementsSource();
 
-        if (!$codebase->classExtends($class_storage->name, 'PHPUnit\Framework\TestCase')) {
+        if (
+            PhpUnitVersion::isOlderThan12()
+            || !$codebase->classExtends($class_storage->name, 'PHPUnit\Framework\TestCase')
+        ) {
             return null;
         }
 

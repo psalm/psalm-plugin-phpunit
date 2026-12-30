@@ -190,6 +190,15 @@ PHPUnit 12 and newer ignore docblock metadata, so it is an `IgnoredDocblockMetad
 public function itWorks(): void {}
 ```
 
+PHPUnit 11 and older aren't supported, and Composer doesn't install the plugin next to them. If Psalm has its own directory (`tools/psalm`), it still enables the plugin. The tags then count as used, but nothing checks them.
+
+```php
+/** @dataProvider amounts */ // no issue, on PHPUnit 11 and older
+public function testAmount(int $cents): void {}
+
+public function amounts(): array { return [['100']]; } // no issue, on PHPUnit 11 and older
+```
+
 ### Parent calls in hooks
 
 When a base test case declares `setUp()`, `tearDown()` or another fixture hook, overrides must call `parent::`, or they are a `MissingParentCall`. The call may be in a helper method or in an aliased trait method.
