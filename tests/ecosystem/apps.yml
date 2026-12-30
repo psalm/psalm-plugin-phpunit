@@ -2,7 +2,8 @@
 # Fields: https://github.com/psalm/ecosystem-diff#appsyml
 #
 # `default` runs on every pull request that changes the plugin. A project belongs there only when it reacts to a feature
-# of the plugin more than the others do, and while `run --self-check`, repeated under load, never shows a difference.
+# of the plugin more than the others of `default` do, and while `run --self-check`, repeated under load, never shows a
+# difference.
 #
 # Before you add a project, look for `"classmap-authoritative": true` in its composer.json. The head runs with the
 # autoloader of the base, so there a pull request that adds a class to the plugin looks like a crash.
@@ -110,7 +111,7 @@ apps:
     groups: [providers, assertions, test-cases]
     dirs: ["packages/*/tests"]
     before_install: *no-scripts
-    why: "more than a thousand uses of TestWith, hooks by attribute, narrowing"
+    why: "TestWith, hooks by attribute, narrowing"
 
   - name: infection
     repo: https://github.com/infection/infection
@@ -139,11 +140,11 @@ apps:
     ref: "4db9868970620c76e890ddfab7988a7a3efa28b4"
     groups: [large, providers, mocks, test-cases]
     dirs: ["packages/*/tests"]
-    why: "the most calls after expectException(), intersection doubles, templates in datasets"
+    why: "the most calls after expectException() whose result is unused, intersection doubles, templates in datasets"
 
   - name: cakephp
     repo: https://github.com/cakephp/cakephp
     ref: "3393b5ec496863490b4647623fa4522e465d8986"
     groups: [large, assertions, test-cases]
     dirs: ["tests/TestCase"]
-    why: "framework of the older style: the most assertEmpty() suggestions, properties that setUp() initializes"
+    why: "framework of the older style: assertEmpty() and assertNotEmpty() suggestions, properties that setUp() initializes"
