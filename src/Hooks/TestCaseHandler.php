@@ -283,8 +283,9 @@ final class TestCaseHandler implements
             }
         }
 
-        // test code may use the test code of every other namespace
-        $namespaces = \array_values($namespaces);
+        // Test code may use the test code of every other namespace. Issues name them in this order, and the order of the
+        // storages depends on the number of scan threads.
+        \sort($namespaces);
         foreach ($test_classes as $storage) {
             $storage->internal = isset($global_classes[\strtolower($storage->name)]) ? ['\\'] : $namespaces;
         }
