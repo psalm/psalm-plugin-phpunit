@@ -26,7 +26,7 @@ Three labels change the release notes: `release:removed` and `release:deprecatio
 
 ## Ecosystem diff
 
-A pull request that changes `src/`, `stubs/`, `composer.json` or the workflow of the check runs [psalm/ecosystem-diff](https://github.com/psalm/ecosystem-diff): Psalm analyses the tests of real projects with the plugin of the base and of the head. The projects are in `tests/ecosystem/apps.yml`, and the automatic run takes only the group `default`. The report shows the issues that were added, removed and changed. It is a comment on the pull request, and for a pull request from a fork the summary of the job, until a maintainer asks for a comment with `/ecosystem-diff`. A difference never fails the check, so read samples and decide whether each change is intended.
+A pull request that changes `src/`, `stubs/`, `composer.json` or the workflow of the check runs [psalm/ecosystem-diff](https://github.com/psalm/ecosystem-diff): Psalm analyses the tests of real projects with the plugin of the base and of the head. The projects are in `tests/ecosystem/apps.yml`, and the automatic run takes only the group `default`. The report shows the issues that were added, removed and changed. The job summary always includes it. For pull requests from forks or Dependabot, a maintainer can post it as a comment by writing `/ecosystem-diff`. Other pull requests get a comment automatically. A difference never fails the check, so read samples and decide whether each change is intended.
 
 A member, owner or collaborator can run other projects with a comment on the pull request:
 
