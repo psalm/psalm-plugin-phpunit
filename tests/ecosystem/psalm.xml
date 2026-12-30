@@ -4,7 +4,8 @@
     A project with another layout, or whose sources matter, sets `dirs` in apps.yml.
 
     loadLibraryPlugins: Psalm would also enable its plugins for Symfony, Doctrine, Mockery and Laravel. They change the
-    results by up to a quarter, and CakePHP crashes with them. The PHPUnit plugin is named below, so it does not need this.
+    issues of some projects by up to a quarter, and CakePHP crashes with them. The PHPUnit plugin does not need it, it is
+    named below.
 -->
 <psalm errorLevel="1" loadLibraryPlugins="false" xmlns="https://getpsalm.org/schema/config">
     <projectFiles allowMissingFiles="true">
