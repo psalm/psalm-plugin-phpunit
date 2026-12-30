@@ -4,9 +4,6 @@
 # `default` runs on every pull request that changes the plugin. A project belongs there only when it reacts to a feature
 # of the plugin more than the others of `default` do, and while `run --self-check`, repeated under load, never shows a
 # difference.
-#
-# Before you add a project, look for `"classmap-authoritative": true` in its composer.json. The head runs with the
-# autoloader of the base, so there a pull request that adds a class to the plugin looks like a crash.
 base_branch: master
 php: "8.5"
 # Psalm itself requires `psalm/plugin-phpunit`, so Composer has to see the checkout as a version that satisfies it.
