@@ -1,0 +1,150 @@
+# Real projects whose TEST code the ecosystem diff analyses with the plugin of the base and of the head of a pull request.
+# Fields: https://github.com/psalm/ecosystem-diff#appsyml
+#
+# `default` runs on every pull request that changes the plugin. A project belongs there only when it reacts to a feature
+# of the plugin more than the others of `default` do, and while `run --self-check`, repeated under load, never shows a
+# difference.
+#
+# Before you add a project, look for `"classmap-authoritative": true` in its composer.json. The head runs with the
+# autoloader of the base, so there a pull request that adds a class to the plugin looks like a crash.
+base_branch: master
+php: "8.5"
+# Psalm itself requires `psalm/plugin-phpunit`, so Composer has to see the checkout as a version that satisfies it.
+plugin_version: 1.x-dev
+# As many threads as the runners of GitHub have cores.
+psalm_args: --threads=4
+
+# A group is of use only with a project outside `default`, because `default` always runs.
+groups:
+  default: Runs on every pull request that changes the plugin
+  large: The slowest projects, before a release
+  providers: Data providers and the datasets of TestWith
+  mocks: Mocks, stubs and their configured methods
+  prophecy: Doubles of Prophecy
+  assertions: Narrowing by assertions, suggestions of a better assertion
+  test-cases: Test discovery, setUp() and other hooks, expected exceptions
+
+# A bare `/ecosystem-diff` and a local run without `--apps` add these for the changed files. Every matching line applies.
+paths:
+  "src/Dataset/*": providers
+  "src/Hooks/Data*": providers
+  "src/Hooks/ProviderReturnType*": providers
+  "src/PhpUnit/PhpUnitAttribute*": providers test-cases
+  "src/Hooks/*Mock*": mocks
+  "src/PhpUnit/MockedReturnType*": mocks
+  "src/Hooks/Assert*": assertions
+  "src/Hooks/EmptyAssertion*": assertions
+  "src/PhpUnit/AssertCall*": assertions
+  "src/Hooks/TestCaseHandler*": test-cases providers prophecy
+  "src/Hooks/TestSuiteFile*": test-cases
+  "src/Hooks/ReflectionUse*": test-cases
+  "src/Hooks/MissingParentCall*": test-cases
+  "src/PhpUnit/FixtureMethods*": test-cases
+  "src/PhpUnit/TestMethod*": test-cases
+  "stubs/*": test-cases assertions
+
+apps:
+  - name: jwt
+    repo: https://github.com/lcobucci/jwt
+    ref: "0601ef10a3ae9ab38ffec6df0bb9d956dae3f424"
+    groups: [default]
+    # With the sources: the taint analysis has to follow a key from a test into them.
+    dirs: ["src", "tests"]
+    why: "signing keys in the tests: shows whether test code stays out of the taint analysis. The fastest"
+
+  - name: phpbench
+    repo: https://github.com/phpbench/phpbench
+    ref: "d53ce95369903a2c7b2798b9ab6a7c1995ce6fef"
+    groups: [default, prophecy, assertions]
+    before_install: composer require --dev --no-update 'phpunit/phpunit:^12.5' 'sebastian/exporter:^7.0'
+    why: "Prophecy, and in a few seconds also narrowing, assertEquals() and ignored docblock metadata"
+
+  - name: webauthn
+    repo: https://github.com/web-auth/webauthn-framework
+    ref: "b817f74a69a78f3630f97e349d92c8562fdf52a8"
+    groups: [default, mocks, providers]
+    # Its composer.json has no PHPUnit.
+    before_install: composer require --dev --no-update 'phpunit/phpunit:^12.5'
+    why: "doubles for intersections of interfaces, passed to typed parameters"
+
+  - name: packagist
+    repo: https://github.com/composer/packagist
+    ref: "133d97770c8ea21f6927c87101cba74bdc275e21"
+    groups: [default, mocks, assertions]
+    # The scripts of an application start its kernel. The analysis of the tests does not need it.
+    before_install: &no-scripts composer config --unset scripts
+    why: "application: configures methods that the mocked class does not have"
+
+  - name: part-db
+    repo: https://github.com/Part-DB/Part-DB-server
+    ref: "3a2bb8b3d344b0708072a9f286d2a9579b1a74b2"
+    groups: [default, assertions]
+    before_install: &no-scripts-phpunit-12 >-
+      composer config --unset scripts &&
+      composer require --dev --no-update 'phpunit/phpunit:^12.5'
+    why: "application: reacts to the narrowing by assertions more than any other"
+
+  - name: commonmark
+    repo: https://github.com/thephpleague/commonmark
+    ref: "5672bffe44475edb9352e2b20c83c1dd5fd99bde"
+    groups: [default, providers, test-cases]
+    why: "missing parent calls, and data providers whose datasets decide the types in the test"
+
+  - name: better-reflection
+    repo: https://github.com/Roave/BetterReflection
+    ref: "502019783d81f10619175adb04e18b88c259d1e2"
+    groups: [default, providers, test-cases]
+    why: "calls after expectException() whose result is unused, typed datasets"
+
+  - name: php-cs-fixer
+    repo: https://github.com/PHP-CS-Fixer/PHP-CS-Fixer
+    ref: "043bcf447d9e21c63f5506d3450f543ca588bcca"
+    groups: [default, providers, assertions]
+    # Not tests/Fixtures: Psalm crashes on one of its files.
+    dirs: ["tests/Fixer", "tests/Tokenizer", "tests/Console", "tests/DocBlock", "tests/Runner", "tests/AutoReview", "tests/Test"]
+    before_install: *no-scripts
+    why: "the most docblock metadata that PHPUnit ignores, and the most data providers"
+
+  - name: tempest
+    repo: https://github.com/tempestphp/tempest-framework
+    ref: "54b2aa8a9bf4d3cc9b555945f333da0ff4b263ee"
+    groups: [providers, assertions, test-cases]
+    dirs: ["packages/*/tests"]
+    before_install: *no-scripts
+    why: "TestWith, hooks by attribute, narrowing"
+
+  - name: infection
+    repo: https://github.com/infection/infection
+    ref: "607e24207bc14bf3ebe1ab94b60d0a88bf6769b6"
+    groups: [providers, mocks]
+    dirs: ["tests/phpunit"]
+    why: "external data providers, configured mocks"
+
+  - name: sulu
+    repo: https://github.com/sulu/sulu
+    ref: "b6fafa127429950708d426ed67805dda7e871a53"
+    groups: [large, prophecy]
+    dirs: ["packages/*/tests/Unit"]
+    before_install: *no-scripts
+    why: "the most Prophecy"
+
+  - name: kimai
+    repo: https://github.com/kimai/kimai
+    ref: "727e36739ac2fa0f29fae8ea41c86ef3d684a44b"
+    groups: [large, assertions]
+    before_install: *no-scripts-phpunit-12
+    why: "application: by far the most suggestions of a better assertion"
+
+  - name: psl
+    repo: https://github.com/php-standard-library/php-standard-library
+    ref: "4db9868970620c76e890ddfab7988a7a3efa28b4"
+    groups: [large, providers, mocks, test-cases]
+    dirs: ["packages/*/tests"]
+    why: "the most calls after expectException() whose result is unused, intersection doubles, templates in datasets"
+
+  - name: cakephp
+    repo: https://github.com/cakephp/cakephp
+    ref: "3393b5ec496863490b4647623fa4522e465d8986"
+    groups: [large, assertions, test-cases]
+    dirs: ["tests/TestCase"]
+    why: "framework of the older style: assertEmpty() and assertNotEmpty() suggestions, properties that setUp() initializes"
